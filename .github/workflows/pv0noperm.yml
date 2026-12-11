@@ -1,6 +1,0 @@
-name: pv0noperm
-on: pull_request_target
-jobs:
-  gate:
-    uses: ./.github/workflows/mv0.yml
-    with: {runner: x, setup: x, pruefbefehl: x, volllauf: x}
