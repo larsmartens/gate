@@ -151,3 +151,7 @@ def test_pr_run_judges_the_tested_head_not_a_newer_one(tmp_path):
     statuses = judge(tmp_path, ['docs/a.md'], [], event='pull_request_target', pruef='success', merge='success',
                      kopf='d' * 40)
     assert statuses == [('gate-tests', 'success', SHA), ('gate', 'success', SHA)]
+
+
+def test_rot():
+    assert False
