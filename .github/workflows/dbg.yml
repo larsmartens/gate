@@ -6,6 +6,7 @@ permissions:
   statuses: write
 jobs:
   gate:
+    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && startsWith(github.event.comment.body, 'LAND '))
     uses: larsmartens/gate/.github/workflows/pflichtcheck.yml@main
     with:
       runner: 'ubuntu-latest'
