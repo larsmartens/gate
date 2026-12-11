@@ -161,3 +161,29 @@ def test_only_the_status_steps_get_the_token():
     assert with_token == ['Art des Laufs', 'Urteil']
     assert not any('github.token' in str(step.get('run', '')) + str(step.get('with', ''))
                    for step in job['steps'] if step.get('name') not in with_token)
+
+
+def werkzeuge_script():
+    workflow = yaml.safe_load((HERE / '.github/workflows/pflichtcheck.yml').read_text())
+    return next(s['run'] for s in workflow['jobs']['pruefung']['steps'] if s.get('name') == 'Werkzeuge')
+
+
+@pytest.mark.parametrize('setup,outputs', [
+    ('', {}),
+    ('uv node', {'uv': 'ja', 'node': '24'}),
+    ('node@26 bun@1.4.5', {'node': '26', 'bun': '1.4.5'}),
+    ('bun', {'bun': 'latest'}),
+])
+def test_setup_words_become_one_output_per_toolchain(tmp_path, setup, outputs):
+    """kleinanzeigen-studio needs node 26 and yt2kb bun 1.4.5 (their gate.yml before the central workflow)."""
+    out = tmp_path / 'out'
+    out.touch()
+    subprocess.run(['bash', '-c', werkzeuge_script()], env={**os.environ, 'SETUP': setup, 'GITHUB_OUTPUT': str(out)},
+                   check=True, capture_output=True)
+    assert dict(line.split('=', 1) for line in out.read_text().split()) == outputs
+
+
+def test_unknown_setup_word_fails():
+    done = subprocess.run(['bash', '-c', werkzeuge_script()],
+                          env={**os.environ, 'SETUP': 'python', 'GITHUB_OUTPUT': '/dev/null'}, capture_output=True, text=True)
+    assert done.returncode and 'setup kennt python nicht' in done.stdout
