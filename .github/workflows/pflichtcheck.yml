@@ -20,7 +20,7 @@ on:
         type: string
         default: ubuntu-latest
       setup:
-        description: Toolchains before the command, space-separated from uv, node, bun; node@26 or bun@1.4.5 pins a version (node 24 otherwise)
+        description: Toolchains before the command, space-separated from uv, node, bun, pnpm; node@26, bun@1.4.5 or pnpm@12.26.0 pins a version (node 24 otherwise); pnpm without a version takes the one package.json pins and is skipped where it pins none
         type: string
         default: ""
       pruefbefehl:
@@ -118,7 +118,11 @@ jobs:
               node@*) echo "node=${wort#node@}" ;;
               bun) echo "bun=latest" ;;
               bun@*) echo "bun=${wort#bun@}" ;;
-              *) echo "::error::setup kennt $wort nicht (uv, node, node@N, bun, bun@V)"; exit 1 ;;
+              # pnpm/action-setup reads packageManager itself and refuses a second version, so the word alone
+              # passes none; a repository whose package.json pins no pnpm (still on npm) needs none.
+              pnpm) grep -qE '"packageManager"[[:space:]]*:[[:space:]]*"pnpm@' package.json 2>/dev/null && echo "pnpm=package.json" || true ;;
+              pnpm@*) echo "pnpm=${wort#pnpm@}" ;;
+              *) echo "::error::setup kennt $wort nicht (uv, node, node@N, bun, bun@V, pnpm, pnpm@V)"; exit 1 ;;
             esac
           done | tee -a "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -129,6 +133,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: steps.werkzeuge.outputs.bun != ''
         with: { bun-version: "${{ steps.werkzeuge.outputs.bun }}" }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.werkzeuge.outputs.pnpm != ''
+        with: { version: "${{ steps.werkzeuge.outputs.pnpm != 'package.json' && steps.werkzeuge.outputs.pnpm || '' }}" }
       - name: Prüfbefehl
         id: pruef
         if: steps.art.outputs.lauf == 'pr'

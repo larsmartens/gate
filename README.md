@@ -4,6 +4,8 @@ Der Pflichtcheck `gate` aller Repos von larsmartens als ein wiederverwendbarer W
 (`.github/workflows/pflichtcheck.yml`). Jedes Repo ruft ihn aus `.github/workflows/gate.yml` auf;
 `neu/ci/gate-rollout` in agent-harness rendert diesen Aufrufer aus `neu/ci/gate-repos.tsv`.
 
+`setup` nennt die Werkzeuge vor dem Prüfbefehl: uv, node, bun, pnpm, mit Version als node@26, bun@1.4.5 oder pnpm@12.26.0. `pnpm` ohne Version nimmt die Version aus `packageManager` der package.json und entfällt, wo sie kein pnpm nennt.
+
 Ein Lauf ist ein Job:
 
 | Ereignis | Was passiert |

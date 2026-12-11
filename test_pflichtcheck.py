@@ -187,3 +187,21 @@ def test_unknown_setup_word_fails():
     done = subprocess.run(['bash', '-c', werkzeuge_script()],
                           env={**os.environ, 'SETUP': 'python', 'GITHUB_OUTPUT': '/dev/null'}, capture_output=True, text=True)
     assert done.returncode and 'setup kennt python nicht' in done.stdout
+
+
+@pytest.mark.parametrize('manifest,setup,outputs', [
+    ('{"packageManager": "pnpm@12.26.0"}', 'node pnpm', {'node': '24', 'pnpm': 'package.json'}),
+    ('{"name": "noch-npm"}', 'node pnpm', {'node': '24'}),
+    (None, 'pnpm', {}),
+    ('{"name": "unterordner"}', 'pnpm@12.26.0', {'pnpm': '12.26.0'}),
+])
+def test_pnpm_follows_the_pin_in_package_json(tmp_path, manifest, setup, outputs):
+    """pnpm/action-setup refuses a version next to packageManager; a repository still on npm gets no pnpm
+    (gt-h2lduf.16.46: the npm repositories switch one at a time under the same caller)."""
+    if manifest is not None:
+        (tmp_path / 'package.json').write_text(manifest)
+    out = tmp_path / 'out'
+    out.touch()
+    subprocess.run(['bash', '-c', werkzeuge_script()], env={**os.environ, 'SETUP': setup, 'GITHUB_OUTPUT': str(out)},
+                   cwd=tmp_path, check=True, capture_output=True)
+    assert dict(line.split('=', 1) for line in out.read_text().split()) == outputs
