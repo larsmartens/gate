@@ -20,3 +20,4 @@ Beide Ereignisse laufen in der Fassung des Standardzweigs, und der Aufrufer nimm
 ein PR kann sein eigenes Urteil nicht ändern. PRs aus Forks bekommen `gate` rot ohne Lauf.
 
 Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q test_pflichtcheck.py`.
+
