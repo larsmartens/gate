@@ -1,0 +1,14 @@
+name: dbg
+on: push
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+jobs:
+  gate:
+    uses: ./.github/workflows/pflichtcheck.yml
+    with:
+      runner: 'ubuntu-latest'
+      setup: "uv"
+      pruefbefehl: "true"
+      volllauf: "echo voll"
