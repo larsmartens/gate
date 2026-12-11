@@ -151,3 +151,13 @@ def test_pr_run_judges_the_tested_head_not_a_newer_one(tmp_path):
     statuses = judge(tmp_path, ['docs/a.md'], [], event='pull_request_target', pruef='success', merge='success',
                      kopf='d' * 40)
     assert statuses == [('gate-tests', 'success', SHA), ('gate', 'success', SHA)]
+
+
+def test_only_the_status_steps_get_the_token():
+    """The command runs the PR's code; it must not hold the token that sets gate (review PR agent-harness#503)."""
+    job = yaml.safe_load((HERE / '.github/workflows/pflichtcheck.yml').read_text())['jobs']['pruefung']
+    assert 'GH_TOKEN' not in job.get('env', {})
+    with_token = [step['name'] for step in job['steps'] if 'GH_TOKEN' in step.get('env', {})]
+    assert with_token == ['Art des Laufs', 'Urteil']
+    assert not any('github.token' in str(step.get('run', '')) + str(step.get('with', ''))
+                   for step in job['steps'] if step.get('name') not in with_token)
