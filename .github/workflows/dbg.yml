@@ -6,7 +6,7 @@ permissions:
   statuses: write
 jobs:
   gate:
-    uses: ./.github/workflows/pflichtcheck.yml
+    uses: larsmartens/gate/.github/workflows/pflichtcheck.yml@main
     with:
       runner: 'ubuntu-latest'
       setup: "uv"
