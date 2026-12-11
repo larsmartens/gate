@@ -1,0 +1,13 @@
+name: v0
+on:
+  workflow_call:
+    inputs:
+      runner: {type: string}
+      setup: {type: string}
+      pruefbefehl: {type: string}
+      volllauf: {type: string}
+jobs:
+  pruefung:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi

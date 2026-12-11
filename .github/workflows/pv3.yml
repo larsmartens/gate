@@ -1,0 +1,14 @@
+name: pv3
+on: pull_request_target
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+jobs:
+  gate:
+    uses: ./.github/workflows/mv3.yml
+    with:
+      runner: 'ubuntu-latest'
+      setup: "uv"
+      pruefbefehl: "true"
+      volllauf: ""
