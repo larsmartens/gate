@@ -1,0 +1,7 @@
+name: pdirekt
+on: pull_request_target
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
