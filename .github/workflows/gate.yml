@@ -1,0 +1,20 @@
+# Required check gate (Tests (Urteil des zentralen Workflows)): larsmartens/gate tests, judges and sets the status in one job.
+name: gate
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+jobs:
+  gate:
+    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && startsWith(github.event.comment.body, 'LAND '))
+    uses: larsmartens/gate/.github/workflows/pflichtcheck.yml@main
+    with:
+      runner: 'ubuntu-latest'
+      setup: "uv"
+      pruefbefehl: "uv run --no-project --with pytest --with pyyaml python -m pytest -q -p no:cacheprovider test_pflichtcheck.py"
+      volllauf: ""

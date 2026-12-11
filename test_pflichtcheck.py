@@ -1,0 +1,153 @@
+"""The step Urteil of pflichtcheck.yml against a fake gh that answers from one JSON state, --jq through the real jq.
+
+A review path, from .github/review-paths or a regex in .agents/review-stufen.toml, needs one LAND for the head; a
+comment run judges only when gate-tests is green on the current head.
+"""
+import json
+import os
+import shutil
+import subprocess
+import textwrap
+from pathlib import Path
+
+import pytest
+import yaml
+
+HERE = Path(__file__).resolve().parent
+SHA = 'a' * 40
+FAKE_GH = textwrap.dedent('''\
+    #!/usr/bin/python3 -I
+    import json, os, subprocess, sys
+    state = json.load(open(os.environ['GH_STATE']))
+    args = sys.argv[2:]
+    jq = None
+    if '--jq' in args:
+        i = args.index('--jq'); jq = args[i + 1]; del args[i:i + 2]
+    if '-X' in args:
+        fields = dict(a.split('=', 1) for a in args if '=' in a and not a.startswith('repos/'))
+        fields['sha'] = next(a for a in args if a.startswith('repos/')).rsplit('/', 1)[1]
+        with open(os.environ['GH_STATUS'], 'a') as out:
+            out.write(json.dumps(fields) + '\\n')
+        sys.exit(0)
+    path = next(a for a in args if a.startswith('repos/'))
+    if '/contents/' in path:
+        name = path.split('/contents/', 1)[1].split('?', 1)[0]
+        if name not in state['files']:
+            print('gh: Not Found (HTTP 404)', file=sys.stderr); sys.exit(1)
+        sys.stdout.write(state['files'][name]); sys.exit(0)
+    if '/compare/' in path:
+        data = {'files': [{'filename': f} for f in state['changed']]}
+    elif '/statuses' in path:
+        data = [{'context': 'gate-tests', 'state': s} for s in state['tests']]
+    elif '/issues/' in path:
+        data = [{'author_association': state.get('association', 'OWNER'), 'body': body} for body in state['comments']]
+    else:
+        data = {'head': {'sha': state['kopf']}, 'base': {'sha': 'b' * 40}, 'state': 'open'}
+    if jq is None:
+        print(json.dumps(data)); sys.exit(0)
+    sys.exit(subprocess.run(['jq', '-r', jq], input=json.dumps(data), text=True).returncode)
+''')
+HOCH = "hoch = ['^bin/agent-harness-deploy', '(?i)secret']\n"
+
+
+def step_script():
+    workflow = yaml.safe_load((HERE / '.github/workflows/pflichtcheck.yml').read_text())
+    return next(s['run'] for s in workflow['jobs']['pruefung']['steps'] if s.get('name') == 'Urteil')
+
+
+def judge(tmp_path, changed, comments, files=None, association='OWNER', event='issue_comment', pruef='',
+          merge='', tests=('success',), kopf=SHA):
+    """The statuses the step sets, as (context, state, sha) in order."""
+    tmp_path.mkdir(exist_ok=True)
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    (bindir / 'gh').write_text(FAKE_GH)
+    (bindir / 'gh').chmod(0o755)
+    state = tmp_path / 'state.json'
+    state.write_text(json.dumps({'kopf': kopf, 'changed': changed, 'comments': comments, 'association': association,
+                                 'tests': list(tests),
+                                 'files': {'.github/review-paths': 'bin/*\n', '.agents/review-stufen.toml': HOCH}
+                                 if files is None else files}))
+    status = tmp_path / 'status'
+    status.touch()
+    env = dict(os.environ, PATH=f'{bindir}:{os.environ["PATH"]}', GH_STATE=str(state), GH_STATUS=str(status),
+               RUNNER_TEMP=str(tmp_path), R='larsmartens/x', MAIN='main', EVENT=event, PR='7', GH_TOKEN='x',
+               KOPF_SHA=SHA if event == 'pull_request_target' else '', PRUEF=pruef, MERGE=merge)
+    done = subprocess.run(['bash', '-c', step_script()], env=env, text=True, capture_output=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return [(s['context'], s['state'], s['sha']) for s in map(json.loads, status.read_text().splitlines())]
+
+
+def gate(statuses):
+    return [state for context, state, _ in statuses if context == 'gate'][-1:] or [None]
+
+
+pytestmark = pytest.mark.skipif(not shutil.which('jq'), reason='jq fehlt')
+
+
+def test_no_review_path_needs_no_land(tmp_path):
+    assert gate(judge(tmp_path, ['docs/a.md'], [])) == ['success']
+
+
+def test_review_path_waits_for_land(tmp_path):
+    assert gate(judge(tmp_path, ['bin/zusage'], [])) == ['pending']
+
+
+def test_land_for_the_head_lands(tmp_path):
+    assert gate(judge(tmp_path, ['bin/zusage'], [f'LAND {SHA}'])) == ['success']
+
+
+def test_regex_path_one_land_lands(tmp_path):
+    """Former stufe hoch: one LAND from one reviewer is enough, with or without a Prüfer: line."""
+    assert gate(judge(tmp_path, ['bin/agent-harness-deploy'], [f'LAND {SHA}\r\nPrüfer: sol\r\n'])) == ['success']
+    assert gate(judge(tmp_path / 'b', ['agents/tools/secret_store.py'], [f'LAND {SHA}'])) == ['success']
+
+
+def test_land_for_another_head_waits(tmp_path):
+    assert gate(judge(tmp_path, ['agents/tools/secret_store.py'], [f'LAND {"c" * 40}\nPrüfer: sol'])) == ['pending']
+
+
+def test_land_from_reader_does_not_count(tmp_path):
+    assert gate(judge(tmp_path, ['bin/zusage'], [f'LAND {SHA}'], association='NONE')) == ['pending']
+
+
+def test_no_hoch_list_means_only_review_paths(tmp_path):
+    files = {'.github/review-paths': 'bin/*\n'}
+    assert gate(judge(tmp_path, ['bin/agent-harness-deploy'], [f'LAND {SHA}'], files)) == ['success']
+
+
+def test_no_review_paths_file_makes_every_path_one(tmp_path):
+    assert gate(judge(tmp_path, ['docs/a.md'], [], files={})) == ['pending']
+
+
+def test_comment_run_without_green_tests_on_the_head_sets_nothing(tmp_path):
+    """The head's own run judges when its command ends; a LAND before that changes nothing."""
+    assert judge(tmp_path, ['bin/zusage'], [f'LAND {SHA}'], tests=()) == []
+    assert judge(tmp_path / 'b', ['bin/zusage'], [f'LAND {SHA}'], tests=('pending', 'success')) == []
+    assert judge(tmp_path / 'c', ['bin/zusage'], [f'LAND {SHA}'], tests=('failure',)) == []
+
+
+def test_pr_run_records_green_tests_before_it_judges(tmp_path):
+    statuses = judge(tmp_path, ['bin/zusage'], [f'LAND {SHA}'], event='pull_request_target', pruef='success',
+                     merge='success', tests=())
+    assert statuses == [('gate-tests', 'success', SHA), ('gate', 'success', SHA)]
+
+
+@pytest.mark.parametrize(('pruef', 'merge', 'grund'), [
+    ('failure', 'success', 'Prüfbefehl rot'),
+    ('cancelled', 'success', 'Prüfbefehl abgebrochen'),
+    ('skipped', 'failure', 'Konflikt mit der Basis'),
+    ('skipped', 'skipped', 'Prüfbefehl nicht gelaufen'),
+])
+def test_pr_run_without_green_command_fails_both(tmp_path, pruef, merge, grund):
+    statuses = judge(tmp_path, ['docs/a.md'], [f'LAND {SHA}'], event='pull_request_target', pruef=pruef, merge=merge)
+    assert [(c, s) for c, s, _ in statuses] == [('gate-tests', 'failure'), ('gate', 'failure')]
+    text = (tmp_path / 'status').read_text()
+    assert grund in json.loads(text.splitlines()[-1])['description']
+
+
+def test_pr_run_judges_the_tested_head_not_a_newer_one(tmp_path):
+    """The API already shows a newer head; the run's statuses stay on the head it tested."""
+    statuses = judge(tmp_path, ['docs/a.md'], [], event='pull_request_target', pruef='success', merge='success',
+                     kopf='d' * 40)
+    assert statuses == [('gate-tests', 'success', SHA), ('gate', 'success', SHA)]
