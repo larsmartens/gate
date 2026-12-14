@@ -135,7 +135,9 @@ jobs:
         with: { bun-version: "${{ steps.werkzeuge.outputs.bun }}" }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.werkzeuge.outputs.pnpm != ''
-        with: { version: "${{ steps.werkzeuge.outputs.pnpm != 'package.json' && steps.werkzeuge.outputs.pnpm || '' }}" }
+        # dest je Runner: die selbst gehosteten Runner teilen HOME (/srv/ci/home); zwei gleichzeitige Installationen nach
+        # ~/setup-pnpm brachen am 14.12. dreimal mit ENOTEMPTY bzw. "self-installer exits with code 1" ab.
+        with: { version: "${{ steps.werkzeuge.outputs.pnpm != 'package.json' && steps.werkzeuge.outputs.pnpm || '' }}", dest: "${{ runner.temp }}/setup-pnpm" }
       - name: Prüfbefehl
         id: pruef
         if: steps.art.outputs.lauf == 'pr'
