@@ -16,7 +16,12 @@ Ein Lauf ist ein Job:
 
 Urteil: `gate` ist grün, wenn der Prüfbefehl grün ist und der PR keinen Prüfpfad berührt
 (`.github/review-paths` als Glob, Liste `hoch` in `.agents/review-stufen.toml` als Regex, beides aus dem
-Standardzweig) oder ein Kommentar eines Kontos mit Schreibrecht mit `LAND <Kopf-SHA>` beginnt.
+Standardzweig) oder ein Konto mit Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in der ersten Kommentarzeile freigibt.
+
+Nach einem Rebase gilt das letzte LAND desselben PRs weiter, wenn Git den freigegebenen Stand
+konfliktfrei auf die neue gemeinsame Basis übertragen kann und der gesamte Dateibaum genau dem neuen
+Kopf entspricht. Bei Konflikten, Abweichungen oder fehlenden Git-Daten wartet `gate` auf ein neues LAND.
+Der Prüfbefehl läuft für jeden neuen Kopf.
 
 Beide Ereignisse laufen in der Fassung des Standardzweigs, und der Aufrufer nimmt diesen Workflow von `main`:
 ein PR kann sein eigenes Urteil nicht ändern. PRs aus Forks bekommen `gate` rot ohne Lauf.

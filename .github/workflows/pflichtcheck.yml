@@ -7,7 +7,7 @@
 # (BASE = HEAD^1, the base), record the result as status gate-tests on the head and judge: gate=success when the
 # command is green and either no path from the default branch's .github/review-paths (glob) or .agents/review-stufen.toml
 # (list hoch, Python regex) is touched (old and new name of a rename count; 300 or more changed files count as a
-# review path), or a PR comment's first line, from an account with write access, is "LAND <head sha>".
+# review path), or a PR comment's first line, from an account with write access, is "LAND <head sha>" (also valid across a clean rebase, see Urteil).
 # issue_comment: no tests; the same judgment when gate-tests on the current head is green.
 # schedule, workflow_dispatch: the repository's full run (input volllauf) on the default branch; a red run fails the
 # workflow, which the harness reports as a red base branch.
@@ -221,9 +221,28 @@ jobs:
           fi
           if [ -z "$TREFFER" ]; then setze success gate "Prüfbefehl grün, kein Prüfpfad"; exit 0; fi
           # One LAND for this head from an account with write access (public repositories take comments from anyone).
-          LAND=$(gh api --paginate "repos/$R/issues/$PR/comments" --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | select((.body | gsub("\r"; "") | split("\n"))[0] == "LAND '"$SHA"'") | "x"')
-          if [ -n "$LAND" ]; then
+          LAND=$(gh api --paginate "repos/$R/issues/$PR/comments" --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | (.body | gsub("\r"; "") | split("\n"))[0] | select(test("^LAND [0-9a-f]{40}$")) | .[5:]')
+          # Replay the last approved change on the new fork point. A patch-id alone ignores line numbers
+          # and (by default) whitespace. Require a clean merge AND the exact resulting tree, including modes.
+          # Comment runs have no checkout. Fetch only the four snapshots, loading blobs on demand.
+          rebase() (
+            local neu alt baum
+            neu=$(gh api "$VERGLEICH" --jq '.merge_base_commit.sha') || exit 1
+            alt=$(gh api "repos/$R/compare/$neu...$GEPRUEFT" --jq '.merge_base_commit.sha') || exit 1
+            [[ $neu != "$alt" ]] || exit 1
+            cd "$(mktemp -d "$RUNNER_TEMP/rebase.XXXXXXXX")" || exit 1
+            git init -q --bare &&
+              git remote add origin "$GITHUB_SERVER_URL/$R.git" &&
+              git config credential.helper '!gh auth git-credential' &&
+              git fetch -q --no-tags --depth=1 --filter=blob:none origin "$alt" "$neu" "$GEPRUEFT" "$SHA" &&
+              baum=$(git merge-tree --write-tree --merge-base="$alt" "$neu" "$GEPRUEFT") &&
+              [[ $baum == "$(git rev-parse "$SHA^{tree}")" ]]
+          )
+          GEPRUEFT=${LAND##*$'\n'}
+          if grep -Fxq "$SHA" <<<"$LAND"; then
             setze success gate "Prüfbefehl grün, LAND für diesen Stand"
+          elif [ -n "$GEPRUEFT" ] && rebase; then
+            setze success gate "Prüfbefehl grün, unveränderter Rebase von LAND ${GEPRUEFT:0:12}"
           else
             setze pending gate "wartet auf LAND für ${SHA:0:12} (Prüfpfad $TREFFER)"
           fi
