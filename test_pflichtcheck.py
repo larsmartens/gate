@@ -37,12 +37,16 @@ FAKE_GH = textwrap.dedent('''\
         sys.stdout.write(state['files'][name]); sys.exit(0)
     if '/compare/' in path:
         data = {'files': [{'filename': f} for f in state['changed']]}
+        if state['repo']:
+            commits = path.split('/')[-1].split('...')
+            base = subprocess.check_output(['git', '-C', state['repo'], 'merge-base', *commits], text=True)
+            data['merge_base_commit'] = {'sha': base.strip()}
     elif '/statuses' in path:
         data = [{'context': 'gate-tests', 'state': s} for s in state['tests']]
     elif '/issues/' in path:
         data = [{'author_association': state.get('association', 'OWNER'), 'body': body} for body in state['comments']]
     else:
-        data = {'head': {'sha': state['kopf']}, 'base': {'sha': 'b' * 40}, 'state': 'open'}
+        data = {'head': {'sha': state['kopf']}, 'base': {'sha': state['base']}, 'state': 'open'}
     if jq is None:
         print(json.dumps(data)); sys.exit(0)
     sys.exit(subprocess.run(['jq', '-r', jq], input=json.dumps(data), text=True).returncode)
@@ -56,7 +60,7 @@ def step_script():
 
 
 def judge(tmp_path, changed, comments, files=None, association='OWNER', event='issue_comment', pruef='',
-          merge='', tests=('success',), kopf=SHA):
+          merge='', tests=('success',), kopf=SHA, repo=None, base='b' * 40, tested=SHA):
     """The statuses the step sets, as (context, state, sha) in order."""
     tmp_path.mkdir(exist_ok=True)
     bindir = tmp_path / 'bin'
@@ -65,14 +69,14 @@ def judge(tmp_path, changed, comments, files=None, association='OWNER', event='i
     (bindir / 'gh').chmod(0o755)
     state = tmp_path / 'state.json'
     state.write_text(json.dumps({'kopf': kopf, 'changed': changed, 'comments': comments, 'association': association,
-                                 'tests': list(tests),
+                                 'tests': list(tests), 'repo': str(repo) if repo else None, 'base': base,
                                  'files': {'.github/review-paths': 'bin/*\n', '.agents/review-stufen.toml': HOCH}
                                  if files is None else files}))
     status = tmp_path / 'status'
     status.touch()
     env = dict(os.environ, PATH=f'{bindir}:{os.environ["PATH"]}', GH_STATE=str(state), GH_STATUS=str(status),
                RUNNER_TEMP=str(tmp_path), R='larsmartens/x', MAIN='main', EVENT=event, PR='7', GH_TOKEN='x',
-               KOPF_SHA=SHA if event == 'pull_request_target' else '', PRUEF=pruef, MERGE=merge)
+               GITHUB_SERVER_URL=tmp_path.as_uri(), KOPF_SHA=tested if event == 'pull_request_target' else '', PRUEF=pruef, MERGE=merge)
     done = subprocess.run(['bash', '-c', step_script()], env=env, text=True, capture_output=True)
     assert done.returncode == 0, done.stdout + done.stderr
     return [(s['context'], s['state'], s['sha']) for s in map(json.loads, status.read_text().splitlines())]
@@ -105,6 +109,49 @@ def test_regex_path_one_land_lands(tmp_path):
 
 def test_land_for_another_head_waits(tmp_path):
     assert gate(judge(tmp_path, ['agents/tools/secret_store.py'], [f'LAND {"c" * 40}\nPrüfer: sol'])) == ['pending']
+
+
+@pytest.mark.parametrize('event', ['pull_request_target', 'issue_comment'])
+@pytest.mark.parametrize('change,expected', [('clean', 'success'), ('conflict', 'pending'), ('indent', 'pending')])
+def test_rebase_after_land(tmp_path, event, change, expected):
+    repo = tmp_path / 'larsmartens/x.git'
+    repo.mkdir(parents=True)
+
+    def git(*args):
+        return subprocess.check_output(['git', '-C', repo, *args], text=True).strip()
+
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.name', 'test')
+    git('config', 'user.email', 'test@localhost')
+    git('config', 'uploadpack.allowFilter', 'true')
+    path = repo / 'script.py'
+    path.write_text('if ok:\n    run()\n')
+    git('add', '.')
+    git('commit', '-qm', 'base')
+    git('switch', '-qc', 'pr')
+    path.write_text('if ok:\n    check()\n')
+    git('commit', '-qam', 'reviewed')
+    approved = git('rev-parse', 'HEAD')
+    git('switch', '-q', 'main')
+    if change == 'conflict':
+        path.write_text('if ok:\n    other()\n')
+    (repo / 'other').touch()
+    git('add', '.')
+    git('commit', '-qm', 'advance main')
+    base = git('rev-parse', 'HEAD')
+    if change == 'conflict':
+        # The author resolved the conflict by replacing main's edit.
+        path.write_text('if ok:\n    resolved()\n')
+        git('commit', '-qam', 'resolved')
+    else:
+        git('rebase', '-q', 'main', 'pr')
+        if change == 'indent':
+            path.write_text('if ok:\n        check()\n')
+            git('commit', '-qam', 'different whitespace, same stable patch-id')
+    head = git('rev-parse', 'HEAD')
+    statuses = judge(tmp_path, ['script.py'], [f'LAND {approved}'], files={'.github/review-paths': '*'},
+                     event=event, pruef='success', merge='success', kopf=head, tested=head, repo=repo, base=base)
+    assert statuses[-1] == ('gate', expected, head)
 
 
 def test_land_from_reader_does_not_count(tmp_path):
