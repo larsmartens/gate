@@ -37,7 +37,10 @@ permissions:
   statuses: write
 jobs:
   pruefung:
-    runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner }}
+    # The caller's runner may be Lars's host: only runs he triggered on his own PRs go there, every other account's
+    # run on GitHub's runner (gt-ij4h2k). The host's just-in-time runners enforce the same rule themselves
+    # (agent-harness agents/tools/ci_jit.py, zulassen), because a collaborator can write a workflow of their own.
+    runs-on: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event.pull_request.user.login || github.event.issue.user.login || github.actor) == github.repository_owner && (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'pull_request_target' && 20 || github.event_name == 'issue_comment' && 5 || 120 }}
     # On the job, not the caller's workflow: a skipped comment run must not take the place of a waiting one. A new
     # PR head cancels the run of the old one; judgments and full runs queue.
