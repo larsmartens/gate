@@ -40,10 +40,12 @@ jobs:
     # A draft PR whose run another account triggered starts nothing and costs no minute: bokli-website pauses such a
     # PR as a draft when its usage limit is reached, so further pushes must not run (gt-s333i.90.2). Marking it ready
     # for review (ready_for_review) runs the gate as before; the owner's drafts are gated unchanged. Only the owner
-    # re-runs a gate: another account's re-run starts nothing, a new head or ready_for_review runs it anew.
+    # re-runs a gate: another account's re-run starts nothing, a new head or ready_for_review runs it anew. A comment
+    # run starts only for the owner's comment; the judgment of the next PR run still reads every LAND as before.
     if: >-
       (github.event_name != 'pull_request_target' || !github.event.pull_request.draft || github.triggering_actor == github.repository_owner)
       && (github.run_attempt == '1' || github.triggering_actor == github.repository_owner)
+      && (github.event_name != 'issue_comment' || github.triggering_actor == github.repository_owner)
     # The caller's runner may be Lars's host: only runs he triggered on his own PRs go there, every other account's
     # run on GitHub's runner (gt-ij4h2k). The host's just-in-time runners enforce the same rule themselves
     # (agent-harness agents/tools/ci_jit.py, zulassen), because a collaborator can write a workflow of their own.
