@@ -11,6 +11,9 @@ Ein Lauf ist ein Job:
 | Ereignis | Was passiert |
 | --- | --- |
 | `pull_request_target` (PR geöffnet oder neuer Kopf) | Status `gate` auf pending, Merge des PR-Kopfs auf seine Basis, Prüfbefehl des Repos (`BASE` = Basis), Ergebnis als Status `gate-tests`, dann das Urteil |
+| `pull_request_target` an einem Entwurf, ausgelöst von einem anderen Konto als dem Inhaber | nichts, keine Minute; „Ready for review“ startet den Lauf wie oben |
+| Re-run durch ein anderes Konto als den Inhaber | nichts, keine Minute; ein neuer Kopf oder „Ready for review“ prüft neu |
+| `issue_comment` eines anderen Kontos als des Inhabers | nichts, keine Minute; sein `LAND` liest erst der nächste PR-Lauf |
 | `issue_comment` mit `LAND <sha>` | nur das Urteil, wenn `gate-tests` am aktuellen Kopf grün ist |
 | `schedule`, `workflow_dispatch` | Volllauf des Repos auf dem Standardzweig (nur wo der Aufrufer einen nennt) |
 
