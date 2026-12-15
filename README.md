@@ -26,4 +26,9 @@ Der Prüfbefehl läuft für jeden neuen Kopf.
 Beide Ereignisse laufen in der Fassung des Standardzweigs, und der Aufrufer nimmt diesen Workflow von `main`:
 ein PR kann sein eigenes Urteil nicht ändern. PRs aus Forks bekommen `gate` rot ohne Lauf.
 
+Der `runner` des Aufrufers (bei privaten Repos Lars' Host) gilt nur, wenn Akteur und PR-Autor der Repo-Inhaber
+sind; jeder andere Lauf geht auf `ubuntu-latest` und zählt zu den Actions-Minuten. Auf dem Host setzt das der
+Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zulassen`): Wer Schreibrecht hat, kann
+auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
+
 Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q test_pflichtcheck.py`.
