@@ -179,6 +179,7 @@ jobs:
           export SPUR="$GITHUB_WORKSPACE/.git/testspur/spur.jsonl"
           bash -c "$BEFEHL"
       - name: Volllauf
+        id: voll
         if: steps.art.outputs.lauf == 'voll'
         env:
           BEFEHL: ${{ inputs.volllauf }}
@@ -196,6 +197,7 @@ jobs:
           path: .git/testspur
           key: spur-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Urteil
+        id: urteil
         # After a red or cancelled command too; a fork PR already has its status.
         if: always() && (github.event_name == 'issue_comment' || github.event_name == 'push' || steps.art.outputs.lauf == 'pr')
         env:
