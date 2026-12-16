@@ -281,16 +281,23 @@ def test_pnpm_follows_the_pin_in_package_json(tmp_path, manifest, setup, outputs
 
 
 def test_full_run_trace_reaches_pr_runs_on_every_runner():
-    """actions/cache versions a cache by its path text: a runner-specific path (runner.temp) never matches."""
+    """actions/cache versions a cache by its path text, so a runner-specific path (runner.temp, github.workspace)
+    never matches, and it rejects '.' and '..' in a path (run 49817556990 saved nothing)."""
     steps = yaml.safe_load((HERE / '.github/workflows/pflichtcheck.yml').read_text())['jobs']['pruefung']['steps']
     by_name = {step.get('name'): step for step in steps}
     restore, save = by_name['Spur des letzten Volllaufs'], by_name['Spur sichern']
     assert restore['uses'].split('@')[0] == 'actions/cache/restore'
     assert save['uses'].split('@')[0] == 'actions/cache/save'
-    assert restore['with']['path'] == save['with']['path'] == '../testspur'
+    path = restore['with']['path']
+    assert path == save['with']['path'] == '~/.cache/testspur/${{ github.repository }}'
+    assert '..' not in path.split('/') and '.' not in path.split('/')
     assert save['with']['key'].startswith(restore['with']['restore-keys'])
+    export = 'export SPUR="$HOME/.cache/testspur/$GITHUB_REPOSITORY/spur.jsonl"'
     for name in ('Prüfbefehl', 'Volllauf'):
-        assert by_name[name]['env']['SPUR'] == '${{ github.workspace }}/../testspur/spur.jsonl'
+        step = by_name[name]
+        assert 'SPUR' not in step.get('env', {})
+        lines = step['run'].splitlines()
+        assert lines.index(export) < lines.index('bash -c "$BEFEHL"')
 
 
 ALT, NEU = 'e' * 40, 'f' * 40
