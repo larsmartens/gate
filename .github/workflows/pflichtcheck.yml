@@ -46,16 +46,18 @@ jobs:
       (github.event_name != 'pull_request_target' || !github.event.pull_request.draft || github.triggering_actor == github.repository_owner)
       && (github.run_attempt == '1' || github.triggering_actor == github.repository_owner)
       && (github.event_name != 'issue_comment' || github.triggering_actor == github.repository_owner)
+      && (github.event_name != 'push' || github.triggering_actor == github.repository_owner)
     # The caller's runner may be Lars's host: only runs he triggered on his own PRs go there, every other account's
     # run on GitHub's runner (gt-ij4h2k). The host's just-in-time runners enforce the same rule themselves
     # (agent-harness agents/tools/ci_jit.py, zulassen), because a collaborator can write a workflow of their own.
     runs-on: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event.pull_request.user.login || github.event.issue.user.login || github.actor) == github.repository_owner && (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) || 'ubuntu-latest' }}
-    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 20 || github.event_name == 'issue_comment' && 5 || 120 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 20 || (github.event_name == 'issue_comment' || github.event_name == 'push') && 5 || 120 }}
     # On the job, not the caller's workflow: a skipped comment run must not take the place of a waiting one. A new
-    # PR head cancels the run of the old one; judgments and full runs queue.
+    # PR head cancels the run of the old one, a newer push the run of the older one (it judges every open PR
+    # against the newer base); judgments and full runs queue.
     concurrency:
       group: gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request_target' || github.event_name == 'push' }}
     # The token with statuses: write goes only to the two steps that set statuses; the PR's own code (checkout,
     # merge, setup, command, full run) runs without it, as the tests did before the central workflow.
     env:
@@ -92,7 +94,7 @@ jobs:
               setze pending gate-tests "Prüfbefehl läuft"
               setze pending gate "Prüfbefehl läuft"
               echo "lauf=pr" >> "$GITHUB_OUTPUT" ;;
-            issue_comment) echo "lauf=nein" >> "$GITHUB_OUTPUT" ;;
+            issue_comment|push) echo "lauf=nein" >> "$GITHUB_OUTPUT" ;;
             *)
               if [ -z "$VOLLLAUF" ]; then echo "kein Volllauf für $R"; echo "lauf=nein" >> "$GITHUB_OUTPUT"; exit 0; fi
               echo "lauf=voll" >> "$GITHUB_OUTPUT" ;;
@@ -115,6 +117,7 @@ jobs:
           git checkout -q --detach "origin/$BASIS"
           git -c user.name=gate -c user.email=gate@localhost merge -q --no-ff --no-edit "$SHA" \
             || { echo "::error::Konflikt mit $BASIS"; exit 1; }
+          echo "basis=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
       - name: Werkzeuge
         id: werkzeuge
         if: steps.art.outputs.lauf != 'nein'
@@ -191,7 +194,7 @@ jobs:
           key: spur-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Urteil
         # After a red or cancelled command too; a fork PR already has its status.
-        if: always() && (github.event_name == 'issue_comment' || steps.art.outputs.lauf == 'pr')
+        if: always() && (github.event_name == 'issue_comment' || github.event_name == 'push' || steps.art.outputs.lauf == 'pr')
         env:
           GH_TOKEN: ${{ github.token }}
           MAIN: ${{ github.event.repository.default_branch }}
@@ -200,16 +203,71 @@ jobs:
           KOPF_SHA: ${{ github.event.pull_request.head.sha }}
           PRUEF: ${{ steps.pruef.outcome }}
           MERGE: ${{ steps.merge.outcome }}
+          TESTBASIS: ${{ steps.merge.outputs.basis }}
         run: |
           set -euo pipefail
           setze() { gh api -X POST "repos/$R/statuses/$SHA" -f state="$1" -f context="$2" -f description="${3:0:140}" >/dev/null; echo "$2=$1: $3 ($SHA)"; }
-          PRDATEN=$(gh api "repos/$R/pulls/$PR" --jq '"\(.head.sha) \(.base.sha) \(.state)"')   # assignment: a failure stops
-          read -r SHA BASIS STATE <<<"$PRDATEN"
+          # A green result holds only for the base it was tested on (gt-vlooeu: #294 landed 19 s after #289 with a
+          # result from before #289's new ruff step, and main turned red). Without a strict ruleset GitHub merges a
+          # PR whose base moved on, so the judgment itself refuses when the branch has since changed a file of the
+          # PR, anything under .github/ or a file at the root other than Markdown (tool configuration). Updating the
+          # branch (gh pr update-branch) tests anew; the last LAND carries over as for a clean rebase. The judgment
+          # runs again on every push to the base branch (below), so a change that lands after a PR went green
+          # takes that green away too.
+          # veraltet: prints the first such file and returns 0, returns 1 for a current base, 2 when GitHub fails.
+          veraltet() {
+            local aktuell neu f
+            [ -n "${TESTBASIS:-}" ] || return 1
+            aktuell=$(gh api "repos/$R/git/ref/heads/$ZWEIG" --jq '.object.sha') || return 2
+            [ "$aktuell" != "$TESTBASIS" ] || return 1
+            neu=$(gh api "repos/$R/compare/$TESTBASIS...$aktuell" --jq 'if (.files | length) >= 300 then "300 oder mehr Dateien" else .files[] | .filename, (.previous_filename // empty) end') || return 2
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                '300 oder mehr Dateien'|.github/*) ;;
+                */*|*.md) [ "$ANZAHL" -ge 300 ] || grep -Fxq -- "$f" <<<"$FILES" || continue ;;
+              esac
+              echo "$f"; return 0
+            done <<<"$neu"
+            return 1
+          }
+          veraltet_rot() { setze failure gate "Basis seit dem Test geändert ($1): Zweig aktualisieren, gh pr update-branch $PR"; }
+          if [ "$EVENT" = push ]; then
+            # The base branch moved on: every open PR that is green on an older base is judged again (review of
+            # gate#13: agent-harness #862 went green at 03:28:29, #827 changed .github/gate.sh at 03:28:43, and #862
+            # landed at 03:29:47 with the green from before). A head still being tested judges itself when it ends.
+            ZWEIG=${GITHUB_REF#refs/heads/}
+            OFFEN=$(gh api --paginate "repos/$R/pulls?state=open&base=$ZWEIG&per_page=100" --jq '.[] | "\(.number) \(.head.sha) \(.base.sha)"')
+            FEHLER=0
+            # fd 3: no gh call in the loop may read the list from stdin.
+            while read -r PR SHA BASIS <&3; do
+              [ -n "$PR" ] || continue
+              STAND=$(gh api "repos/$R/commits/$SHA/status" --jq '.statuses[] | "\(.context)=\(.state) \(.description // "")"') || { FEHLER=1; continue; }
+              grep -q '^gate=success' <<<"$STAND" || continue
+              TESTBASIS=$({ grep '^gate-tests=success' <<<"$STAND" || true; } | grep -oE '[0-9a-f]{40}' || true)
+              ANZAHL=$(gh api "repos/$R/compare/$BASIS...$SHA" --jq '.files | length') || { FEHLER=1; continue; }
+              FILES=""
+              if [ "$ANZAHL" -lt 300 ]; then
+                FILES=$(gh api "repos/$R/compare/$BASIS...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || { FEHLER=1; continue; }
+              fi
+              rc=0
+              datei=$(veraltet) || rc=$?
+              case "$rc" in
+                0) veraltet_rot "$datei" ;;
+                1) echo "PR $PR: Basis $ZWEIG berührt ihn nicht" ;;
+                *) FEHLER=1 ;;
+              esac
+            done 3<<<"$OFFEN"
+            exit "$FEHLER"
+          fi
+          PRDATEN=$(gh api "repos/$R/pulls/$PR" --jq '"\(.head.sha) \(.base.sha) \(.state) \(.base.ref)"')   # assignment: a failure stops
+          read -r SHA BASIS STATE ZWEIG <<<"$PRDATEN"
           if [ "$EVENT" = pull_request_target ]; then
             SHA=$KOPF_SHA
             # A head replaced meanwhile keeps its red status; its successor has its own run.
             case "$PRUEF/$MERGE" in
-              success/*) setze success gate-tests "Prüfbefehl grün" ;;
+              # The tested base goes into the description: a later comment run checks it against the branch.
+              success/*) setze success gate-tests "Prüfbefehl grün auf Basis $TESTBASIS" ;;
               failure/*) GRUND="Prüfbefehl rot" ;;
               cancelled/*) GRUND="Prüfbefehl abgebrochen (Zeitgrenze oder neuer Kopf)" ;;
               */failure) GRUND="Konflikt mit der Basis" ;;
@@ -219,8 +277,10 @@ jobs:
           else
             if [ "$STATE" != open ]; then echo "PR $PR ist $STATE"; exit 0; fi
             # Only a green command on exactly this head can land; its own run judges a head still being tested.
-            TESTS=$(gh api "repos/$R/commits/$SHA/statuses?per_page=100" --jq '[.[] | select(.context == "gate-tests")][0].state // "keiner"')
-            if [ "$TESTS" != success ]; then echo "gate-tests am Kopf $SHA: $TESTS"; exit 0; fi
+            TESTS=$(gh api "repos/$R/commits/$SHA/statuses?per_page=100" --jq '[.[] | select(.context == "gate-tests")][0] | "\(.state // "keiner") \(.description // "")"')
+            if [ "${TESTS%% *}" != success ]; then echo "gate-tests am Kopf $SHA: $TESTS"; exit 0; fi
+            # A status from before the base was recorded names none; it is judged as before.
+            TESTBASIS=$(grep -oE '[0-9a-f]{40}' <<<"$TESTS" || true)
           fi
           MUSTER=$(gh api -H "Accept: application/vnd.github.raw" "repos/$R/contents/.github/review-paths?ref=$MAIN" 2>/dev/null) || MUSTER='*'
           # The files of exactly this head (compare is bound to the SHA, the PR file list is not); compare lists at
@@ -254,7 +314,17 @@ jobs:
               cat "$RUNNER_TEMP/hoch.err"; exit 1
             fi
           fi
-          if [ -z "$TREFFER" ]; then setze success gate "Prüfbefehl grün, kein Prüfpfad"; exit 0; fi
+          # A failed call stops the run without a status; the next event judges again.
+          gruen() {
+            local datei rc=0
+            datei=$(veraltet) || rc=$?
+            case "$rc" in
+              0) veraltet_rot "$datei" ;;
+              1) setze success gate "$1" ;;
+              *) echo "Basis von $ZWEIG nicht lesbar"; exit 1 ;;
+            esac
+          }
+          if [ -z "$TREFFER" ]; then gruen "Prüfbefehl grün, kein Prüfpfad"; exit 0; fi
           # One LAND for this head from an account with write access (public repositories take comments from anyone).
           LAND=$(gh api --paginate "repos/$R/issues/$PR/comments" --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | (.body | gsub("\r"; "") | split("\n"))[0] | select(test("^LAND [0-9a-f]{40}$")) | .[5:]')
           # Replay the last approved change on the new fork point. A patch-id alone ignores line numbers
@@ -275,9 +345,9 @@ jobs:
           )
           GEPRUEFT=${LAND##*$'\n'}
           if grep -Fxq "$SHA" <<<"$LAND"; then
-            setze success gate "Prüfbefehl grün, LAND für diesen Stand"
+            gruen "Prüfbefehl grün, LAND für diesen Stand"
           elif [ -n "$GEPRUEFT" ] && rebase; then
-            setze success gate "Prüfbefehl grün, unveränderter Rebase von LAND ${GEPRUEFT:0:12}"
+            gruen "Prüfbefehl grün, unveränderter Rebase von LAND ${GEPRUEFT:0:12}"
           else
             setze pending gate "wartet auf LAND für ${SHA:0:12} (Prüfpfad $TREFFER)"
           fi
