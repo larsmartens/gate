@@ -571,6 +571,8 @@ def test_commands_get_the_trace_of_the_full_run_and_never_the_token(tmp_path):
     ('node@26 bun@1.4.5 pnpm@12.26.0', '{"name": "noch-npm"}', {'node': '26', 'bun': '1.4.5', 'pnpm': '12.26.0'}),
     ('pnpm', '{"packageManager": "pnpm@12.26.0"}', {'pnpm': 'package.json'}),   # pnpm/action-setup reads the pin
     ('pnpm', '{"name": "noch-npm"}', {}),                                       # still on npm: no pnpm
+    ('rust bun', None, {'rust': 'stable', 'bun': 'latest'}),
+    ('rust@1.92', None, {'rust': '1.92'}),
     ('python', None, None),
 ])
 def test_setup_words_become_one_output_per_toolchain(tmp_path, setup, package_json, ausgaben):
