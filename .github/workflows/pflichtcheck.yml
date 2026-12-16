@@ -150,12 +150,25 @@ jobs:
         # dest je Runner: die selbst gehosteten Runner teilen HOME (/srv/ci/home); zwei gleichzeitige Installationen nach
         # ~/setup-pnpm brachen am 14.12. dreimal mit ENOTEMPTY bzw. "self-installer exits with code 1" ab.
         with: { version: "${{ steps.werkzeuge.outputs.pnpm != 'package.json' && steps.werkzeuge.outputs.pnpm || '' }}", dest: "${{ runner.temp }}/setup-pnpm" }
+      # The test trace of the last full run (agent-harness bin/testspur: which repository files each test file
+      # opened): a command may select tests by it through SPUR. A PR run restores the newest one of its base branch
+      # from the Actions cache, which needs no token permission; no trace only widens the command's selection. The
+      # path is the same literal on every runner because actions/cache versions a cache by its path text.
+      - name: Spur des letzten Volllaufs
+        if: steps.art.outputs.lauf == 'pr'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ../testspur
+          key: spur-${{ github.run_id }}
+          restore-keys: spur-
       - name: Prüfbefehl
         id: pruef
         if: steps.art.outputs.lauf == 'pr'
         env:
           BASE: HEAD^1
           BEFEHL: ${{ inputs.pruefbefehl }}
+          SPUR: ${{ github.workspace }}/../testspur/spur.jsonl
         run: |
           set -o pipefail
           bash -c "$BEFEHL"
@@ -163,9 +176,19 @@ jobs:
         if: steps.art.outputs.lauf == 'voll'
         env:
           BEFEHL: ${{ inputs.volllauf }}
+          SPUR: ${{ github.workspace }}/../testspur/spur.jsonl
         run: |
           set -o pipefail
           bash -c "$BEFEHL"
+      - name: Spur sichern
+        # Also after a red run: the trace marks red tests itself. Without a trace (a repository that writes none) the
+        # action only warns.
+        if: always() && steps.art.outputs.lauf == 'voll'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ../testspur
+          key: spur-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Urteil
         # After a red or cancelled command too; a fork PR already has its status.
         if: always() && (github.event_name == 'issue_comment' || steps.art.outputs.lauf == 'pr')

@@ -26,6 +26,11 @@ konfliktfrei auf die neue gemeinsame Basis übertragen kann und der gesamte Date
 Kopf entspricht. Bei Konflikten, Abweichungen oder fehlenden Git-Daten wartet `gate` auf ein neues LAND.
 Der Prüfbefehl läuft für jeden neuen Kopf.
 
+Spur: Prüfbefehl und Volllauf bekommen in `SPUR` den Pfad `../testspur/spur.jsonl` neben dem Checkout. Schreibt der
+Volllauf dort eine Spur (agent-harness `bin/testspur`: welche Dateien des Repos jede Testdatei geöffnet hat), legt der
+Workflow sie im Actions-Cache ab; der PR-Lauf holt die neueste seines Basiszweigs, auf jedem Runner. Fehlt sie, wählt
+der Prüfbefehl ohne Spur.
+
 Beide Ereignisse laufen in der Fassung des Standardzweigs, und der Aufrufer nimmt diesen Workflow von `main`:
 ein PR kann sein eigenes Urteil nicht ändern. PRs aus Forks bekommen `gate` rot ohne Lauf.
 
