@@ -252,3 +252,16 @@ def test_pnpm_follows_the_pin_in_package_json(tmp_path, manifest, setup, outputs
     subprocess.run(['bash', '-c', werkzeuge_script()], env={**os.environ, 'SETUP': setup, 'GITHUB_OUTPUT': str(out)},
                    cwd=tmp_path, check=True, capture_output=True)
     assert dict(line.split('=', 1) for line in out.read_text().split()) == outputs
+
+
+def test_full_run_trace_reaches_pr_runs_on_every_runner():
+    """actions/cache versions a cache by its path text: a runner-specific path (runner.temp) never matches."""
+    steps = yaml.safe_load((HERE / '.github/workflows/pflichtcheck.yml').read_text())['jobs']['pruefung']['steps']
+    by_name = {step.get('name'): step for step in steps}
+    restore, save = by_name['Spur des letzten Volllaufs'], by_name['Spur sichern']
+    assert restore['uses'].split('@')[0] == 'actions/cache/restore'
+    assert save['uses'].split('@')[0] == 'actions/cache/save'
+    assert restore['with']['path'] == save['with']['path'] == '../testspur'
+    assert save['with']['key'].startswith(restore['with']['restore-keys'])
+    for name in ('Prüfbefehl', 'Volllauf'):
+        assert by_name[name]['env']['SPUR'] == '${{ github.workspace }}/../testspur/spur.jsonl'
