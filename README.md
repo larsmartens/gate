@@ -15,6 +15,7 @@ Ein Lauf ist ein Job:
 | Re-run durch ein anderes Konto als den Inhaber | nichts, keine Minute; ein neuer Kopf oder „Ready for review“ prüft neu |
 | `issue_comment` eines anderen Kontos als des Inhabers | nichts, keine Minute; sein `LAND` liest erst der nächste PR-Lauf |
 | `issue_comment` mit `LAND <sha>` | nur das Urteil, wenn `gate-tests` am aktuellen Kopf grün ist |
+| `push` auf den Standardzweig (vom Inhaber) | nur das Urteil über jeden offenen PR mit grünem `gate`: rot, wenn die Basis seit seinem Test ihn berührt |
 | `schedule`, `workflow_dispatch` | Volllauf des Repos auf dem Standardzweig (nur wo der Aufrufer einen nennt) |
 
 Urteil: `gate` ist grün, wenn der Prüfbefehl grün ist und der PR keinen Prüfpfad berührt
@@ -31,7 +32,9 @@ Basiszweig seitdem eine Datei des PRs, etwas unter `.github/` oder eine Datei im
 (Werkzeugkonfiguration) geändert, setzt das Urteil `gate` rot statt grün: „Basis seit dem Test geändert“. Ohne
 strenges Ruleset würde GitHub den PR sonst mit dem alten Grün mergen (agent-harness #294 landete 19 s nach #289, der
 einen neuen gate-Schritt brachte, und main wurde rot). `gh pr update-branch` prüft neu, das letzte LAND gilt dabei
-weiter wie nach einem Rebase. Eine Änderung, die erst nach dem Urteil auf die Basis kommt, sieht `gate` nicht.
+weiter wie nach einem Rebase. Ein Push auf den Basiszweig beurteilt jeden offenen PR mit grünem `gate` neu, damit
+auch eine Änderung, die erst nach dem Urteil landet, das alte Grün nimmt (agent-harness #862, 16.12.). Es bleibt nur
+das Fenster zwischen Push und diesem Lauf.
 
 Spur: Prüfbefehl und Volllauf bekommen in `SPUR` den Pfad `../testspur/spur.jsonl` neben dem Checkout. Schreibt der
 Volllauf dort eine Spur (agent-harness `bin/testspur`: welche Dateien des Repos jede Testdatei geöffnet hat), legt der

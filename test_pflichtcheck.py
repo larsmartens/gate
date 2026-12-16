@@ -30,6 +30,16 @@ FAKE_GH = textwrap.dedent('''\
             out.write(json.dumps(fields) + '\\n')
         sys.exit(0)
     path = next(a for a in args if a.startswith('repos/'))
+    if '/pulls?' in path:
+        data = [{'number': n, 'head': {'sha': kopf}, 'base': {'sha': state['base']}} for n, kopf in state['offen']]
+        sys.exit(subprocess.run(['jq', '-r', jq], input=json.dumps(data), text=True).returncode)
+    if path.endswith('/status'):
+        kopf = path.split('/')[-2]
+        if kopf in state['kaputt']:
+            print('gh: Server Error (HTTP 502)', file=sys.stderr); sys.exit(1)
+        data = {'statuses': [{'context': 'gate', 'state': state['gate'].get(kopf, 'pending'), 'description': ''},
+                             {'context': 'gate-tests', 'state': 'success', 'description': state['beschreibung']}]}
+        sys.exit(subprocess.run(['jq', '-r', jq], input=json.dumps(data), text=True).returncode)
     if '/contents/' in path:
         name = path.split('/contents/', 1)[1].split('?', 1)[0]
         if name not in state['files']:
@@ -67,7 +77,7 @@ def step_script():
 
 def judge(tmp_path, changed, comments, files=None, association='OWNER', event='issue_comment', pruef='',
           merge='', tests=('success',), kopf=SHA, repo=None, base='b' * 40, tested=SHA, testbasis='',
-          zweig=None, basis_geaendert=(), ok=True):
+          zweig=None, basis_geaendert=(), ok=True, offen=(), gates=None, kaputt=()):
     """The statuses the step sets, as (context, state, sha) in order.
 
     testbasis: the base the command was tested on (the PR run's merge step, or the gate-tests description a comment
@@ -82,7 +92,8 @@ def judge(tmp_path, changed, comments, files=None, association='OWNER', event='i
     state.write_text(json.dumps({'kopf': kopf, 'changed': changed, 'comments': comments, 'association': association,
                                  'tests': list(tests), 'repo': str(repo) if repo else None, 'base': base,
                                  'testbasis': testbasis, 'zweig': testbasis if zweig is None else zweig,
-                                 'basis_geaendert': list(basis_geaendert),
+                                 'basis_geaendert': list(basis_geaendert), 'offen': list(offen),
+                                 'gate': gates or {}, 'kaputt': list(kaputt),
                                  'beschreibung': f'Prüfbefehl grün auf Basis {testbasis}' if testbasis else 'Prüfbefehl grün',
                                  'files': {'.github/review-paths': 'bin/*\n', '.agents/review-stufen.toml': HOCH}
                                  if files is None else files}))
@@ -91,7 +102,7 @@ def judge(tmp_path, changed, comments, files=None, association='OWNER', event='i
     env = dict(os.environ, PATH=f'{bindir}:{os.environ["PATH"]}', GH_STATE=str(state), GH_STATUS=str(status),
                RUNNER_TEMP=str(tmp_path), R='larsmartens/x', MAIN='main', EVENT=event, PR='7', GH_TOKEN='x',
                GITHUB_SERVER_URL=tmp_path.as_uri(), KOPF_SHA=tested if event == 'pull_request_target' else '', PRUEF=pruef, MERGE=merge,
-               TESTBASIS=testbasis if event == 'pull_request_target' else '')
+               TESTBASIS=testbasis if event == 'pull_request_target' else '', GITHUB_REF='refs/heads/main')
     done = subprocess.run(['bash', '-c', step_script()], env=env, text=True, capture_output=True)
     assert (done.returncode == 0) == ok, done.stdout + done.stderr
     return [(s['context'], s['state'], s['sha']) for s in map(json.loads, status.read_text().splitlines())]
@@ -338,3 +349,38 @@ def test_unreadable_base_branch_sets_no_green(tmp_path, event):
     statuses = judge(tmp_path, ['docs/a.md'], [], event=event, pruef='success', merge='success', testbasis=ALT,
                      zweig='', ok=False)
     assert gate(statuses) == [None]
+
+
+def push(tmp_path, gates, basis_geaendert, changed=('agents/tools/x.py',), kaputt=(), ok=True):
+    """A push run after the base branch moved from ALT to NEU; gates: {head: gate state} of the open PRs."""
+    return judge(tmp_path, list(changed), [], event='push', testbasis=ALT, zweig=NEU, basis_geaendert=basis_geaendert,
+                 offen=list(enumerate(gates, start=1)), gates=gates, kaputt=kaputt, ok=ok)
+
+
+def test_push_takes_the_green_from_a_pr_tested_on_the_old_base(tmp_path):
+    """agent-harness #862 (.github/gate.sh) went green at 03:28:29, #827 changed .github/gate.sh at 03:28:43, and
+    #862 landed at 03:29:47 with the green from before (review of gate#13)."""
+    statuses = push(tmp_path, {'1' * 40: 'success'}, ['.github/gate.sh', 'bin/bd'], changed=['.github/gate.sh'])
+    assert statuses == [('gate', 'failure', '1' * 40)]
+    assert 'gh pr update-branch 1' in (tmp_path / 'status').read_text()
+
+
+def test_push_leaves_untouched_waiting_and_red_prs_alone(tmp_path):
+    gates = {'1' * 40: 'success', '2' * 40: 'pending', '3' * 40: 'failure'}
+    assert push(tmp_path, gates, ['docs/a.md', 'agents/tools/y.py']) == []
+    assert push(tmp_path / 'b', gates, ['pyproject.toml']) == [('gate', 'failure', '1' * 40)]
+
+
+def test_push_judges_the_other_prs_when_one_status_is_unreadable_and_then_fails(tmp_path):
+    gates = {'1' * 40: 'success', '2' * 40: 'success'}
+    statuses = push(tmp_path, gates, ['.github/gate.sh'], kaputt=['1' * 40], ok=False)
+    assert statuses == [('gate', 'failure', '2' * 40)]
+
+
+def test_push_runs_only_the_judgment():
+    job = yaml.safe_load((HERE / '.github/workflows/pflichtcheck.yml').read_text())['jobs']['pruefung']
+    art = next(step['run'] for step in job['steps'] if step.get('name') == 'Art des Laufs')
+    assert 'issue_comment|push) echo "lauf=nein"' in art
+    urteil = next(step for step in job['steps'] if step.get('name') == 'Urteil')
+    assert "github.event_name == 'push'" in urteil['if']
+    assert "github.event_name != 'push' || github.triggering_actor == github.repository_owner" in job['if']
