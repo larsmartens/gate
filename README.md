@@ -36,7 +36,7 @@ weiter wie nach einem Rebase. Ein Push auf den Basiszweig beurteilt jeden offene
 auch eine Änderung, die erst nach dem Urteil landet, das alte Grün nimmt (agent-harness #862, 16.12.). Es bleibt nur
 das Fenster zwischen Push und diesem Lauf.
 
-Spur: Prüfbefehl und Volllauf bekommen in `SPUR` den Pfad `../testspur/spur.jsonl` neben dem Checkout. Schreibt der
+Spur: Prüfbefehl und Volllauf bekommen in `SPUR` den Pfad `.git/testspur/spur.jsonl` im Checkout. Schreibt der
 Volllauf dort eine Spur (agent-harness `bin/testspur`: welche Dateien des Repos jede Testdatei geöffnet hat), legt der
 Workflow sie im Actions-Cache ab; der PR-Lauf holt die neueste seines Basiszweigs, auf jedem Runner. Fehlt sie, wählt
 der Prüfbefehl ohne Spur.
