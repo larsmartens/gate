@@ -26,6 +26,13 @@ konfliktfrei auf die neue gemeinsame Basis übertragen kann und der gesamte Date
 Kopf entspricht. Bei Konflikten, Abweichungen oder fehlenden Git-Daten wartet `gate` auf ein neues LAND.
 Der Prüfbefehl läuft für jeden neuen Kopf.
 
+Ein grüner Prüfbefehl gilt nur für die Basis, auf der er lief; `gate-tests` nennt sie in seiner Beschreibung. Hat der
+Basiszweig seitdem eine Datei des PRs, etwas unter `.github/` oder eine Datei im Wurzelverzeichnis außer Markdown
+(Werkzeugkonfiguration) geändert, setzt das Urteil `gate` rot statt grün: „Basis seit dem Test geändert“. Ohne
+strenges Ruleset würde GitHub den PR sonst mit dem alten Grün mergen (agent-harness #294 landete 19 s nach #289, der
+einen neuen gate-Schritt brachte, und main wurde rot). `gh pr update-branch` prüft neu, das letzte LAND gilt dabei
+weiter wie nach einem Rebase. Eine Änderung, die erst nach dem Urteil auf die Basis kommt, sieht `gate` nicht.
+
 Spur: Prüfbefehl und Volllauf bekommen in `SPUR` den Pfad `../testspur/spur.jsonl` neben dem Checkout. Schreibt der
 Volllauf dort eine Spur (agent-harness `bin/testspur`: welche Dateien des Repos jede Testdatei geöffnet hat), legt der
 Workflow sie im Actions-Cache ab; der PR-Lauf holt die neueste seines Basiszweigs, auf jedem Runner. Fehlt sie, wählt
