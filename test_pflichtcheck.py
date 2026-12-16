@@ -30,14 +30,15 @@ HOCH = "hoch = ['^bin/agent-harness-deploy', '(?i)secret']\n"
 pytestmark = pytest.mark.skipif(not shutil.which('jq'), reason='jq fehlt')
 
 
-# GitHub expressions: literals, contexts, ! == != && || (), startsWith, fromJSON, always, success.
+# GitHub expressions: literals, contexts, ! == != && || (), startsWith, fromJSON and the status functions, which read
+# job.status (success, failure or cancelled) as left by the steps before.
 _TOKEN = re.compile(r"\s*(?:'((?:[^']|'')*)'|(\d+(?:\.\d+)?)|(==|!=|&&|\|\||[!(),.])|([A-Za-z_][\w-]*))")
 _FUNKTIONEN = {
     'startswith': lambda a, b: _text(a).casefold().startswith(_text(b).casefold()),
     'fromjson': lambda a: json.loads(a),
-    'always': lambda: True,
-    'success': lambda: True,
 }
+_STATUS = {'success': lambda s: s == 'success', 'failure': lambda s: s == 'failure',
+           'cancelled': lambda s: s == 'cancelled', 'always': lambda s: True}
 
 
 def _text(v):
@@ -136,6 +137,9 @@ def _parse(text):
                 if da(','):
                     nimm()
             nimm(')')
+            if wert.lower() in _STATUS:
+                status = _STATUS[wert.lower()]
+                return lambda c: status((c.get('job') or {}).get('status', 'success'))
             fn = _FUNKTIONEN[wert.lower()]
             return lambda c: fn(*(a(c) for a in args))
         if wert in ('true', 'false', 'null'):
@@ -160,6 +164,14 @@ def ausdruck(text, ctx):
     """The value of an if (bare) or of a value that is exactly one ${{ }}."""
     m = re.fullmatch(r'\s*\$\{\{(.*)\}\}\s*', text, re.S)
     return _parse(m.group(1) if m and '${{' not in m.group(1) else text)(ctx)
+
+
+def schritt_laeuft(step, ctx):
+    """A step's if; GitHub puts success() && in front of one without a status function."""
+    bedingung = step.get('if', 'success()')
+    if not re.search(r'\b(success|failure|cancelled|always)\s*\(', bedingung, re.I):
+        bedingung = f'success() && ({bedingung})'
+    return _wahr(ausdruck(bedingung, ctx))
 
 
 def einsetzen(wert, ctx):
@@ -248,6 +260,7 @@ PENDING = [('gate-tests', 'pending'), ('gate', 'pending')]
 
 @pytest.mark.parametrize('ereignis,schritte,status', [
     (dict(), PR_LAUF, PENDING),
+    (dict(rot='pruef'), PR_LAUF, PENDING),                            # a red command is still judged
     (dict(entwurf=True, akteur=ANDERER), None, None),                 # a draft, another account's push
     (dict(entwurf=True), PR_LAUF, PENDING),                           # the owner's draft
     (dict(akteur=ANDERER, autor=ANDERER), PR_LAUF, PENDING),          # ready for review, another account
@@ -259,10 +272,13 @@ PENDING = [('gate-tests', 'pending'), ('gate', 'pending')]
     (dict(event='push', akteur=ANDERER), None, None),
     (dict(event='push'), {'urteil'}, []),
     (dict(event='schedule', inputs={'volllauf': 'make test'}), {'actions/checkout', 'voll', 'actions/cache/save'}, []),
+    (dict(event='schedule', inputs={'volllauf': 'make test'}, rot='voll'),           # the trace marks red tests
+     {'actions/checkout', 'voll', 'actions/cache/save'}, []),
     (dict(event='schedule'), set(), []),
 ])
 def test_what_an_event_starts(tmp_path, ereignis, schritte, status):
-    ctx = kontext(**ereignis)
+    """rot: the step that fails when it runs; only steps whose condition allows it run after it."""
+    ctx = kontext(**{k: v for k, v in ereignis.items() if k != 'rot'})
     if not _wahr(ausdruck(JOB['if'], ctx)):
         assert schritte is None
         return
@@ -270,7 +286,12 @@ def test_what_an_event_starts(tmp_path, ereignis, schritte, status):
     assert art.rc == 0, art.out
     ctx['steps'] = {'art': {'outputs': art.ausgaben}}
     danach = list(SCHRITTE)[list(SCHRITTE).index('art') + 1:]
-    laeuft = {k for k in danach if _wahr(ausdruck(SCHRITTE[k].get('if', 'success()'), ctx))}
+    ctx['job'], laeuft = {'status': 'success'}, set()
+    for k in danach:
+        if schritt_laeuft(SCHRITTE[k], ctx):
+            laeuft.add(k)
+            if k == ereignis.get('rot'):
+                ctx['job']['status'] = 'failure'
     assert (laeuft & SICHTBAR, [(c, s) for c, s, _ in art.status]) == (schritte, status)
     assert all(sha == SHA for _, _, sha in art.status)
 
