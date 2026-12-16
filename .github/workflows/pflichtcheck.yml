@@ -20,7 +20,7 @@ on:
         type: string
         default: ubuntu-latest
       setup:
-        description: Toolchains before the command, space-separated from uv, node, bun, pnpm; node@26, bun@1.4.5 or pnpm@12.26.0 pins a version (node 24 otherwise); pnpm without a version takes the one package.json pins and is skipped where it pins none
+        description: Toolchains before the command, space-separated from uv, node, bun, pnpm, rust; node@26, bun@1.4.5, pnpm@12.26.0 or rust@1.92 pins a version (node 24, rust stable otherwise); pnpm without a version takes the one package.json pins and is skipped where it pins none
         type: string
         default: ""
       pruefbefehl:
@@ -137,7 +137,9 @@ jobs:
               # passes none; a repository whose package.json pins no pnpm (still on npm) needs none.
               pnpm) grep -qE '"packageManager"[[:space:]]*:[[:space:]]*"pnpm@' package.json 2>/dev/null && echo "pnpm=package.json" || true ;;
               pnpm@*) echo "pnpm=${wort#pnpm@}" ;;
-              *) echo "::error::setup kennt $wort nicht (uv, node, node@N, bun, bun@V, pnpm, pnpm@V)"; exit 1 ;;
+              rust) echo "rust=stable" ;;
+              rust@*) echo "rust=${wort#rust@}" ;;
+              *) echo "::error::setup kennt $wort nicht (uv, node, node@N, bun, bun@V, pnpm, pnpm@V, rust, rust@V)"; exit 1 ;;
             esac
           done | tee -a "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -153,6 +155,15 @@ jobs:
         # dest je Runner: die selbst gehosteten Runner teilen HOME (/srv/ci/home); zwei gleichzeitige Installationen nach
         # ~/setup-pnpm brachen am 14.12. dreimal mit ENOTEMPTY bzw. "self-installer exits with code 1" ab.
         with: { version: "${{ steps.werkzeuge.outputs.pnpm != 'package.json' && steps.werkzeuge.outputs.pnpm || '' }}", dest: "${{ runner.temp }}/setup-pnpm" }
+      # rustup installs into HOME, which a host runner keeps per slot (agent-harness agents/tools/ci_jit.py) but whose
+      # PATH lacks ~/.cargo/bin: on PATH the action finds the rustup of the slot's last Rust job instead of installing
+      # it again. GitHub's runners already have it there.
+      - name: rustup auf den PATH
+        if: steps.werkzeuge.outputs.rust != ''
+        run: echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master of 2026-12-10
+        if: steps.werkzeuge.outputs.rust != ''
+        with: { toolchain: "${{ steps.werkzeuge.outputs.rust }}" }
       # The test trace of the last full run (agent-harness bin/testspur: which repository files each test file
       # opened): a command may select tests by it through SPUR. A PR run restores the newest one of its base branch
       # from the Actions cache, which needs no token permission; no trace only widens the command's selection. The
