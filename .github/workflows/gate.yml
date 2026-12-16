@@ -20,5 +20,5 @@ jobs:
     with:
       runner: 'ubuntu-latest'
       setup: "uv"
-      pruefbefehl: "uv run --no-project --with pytest --with pyyaml python -m pytest -q -p no:cacheprovider test_pflichtcheck.py"
+      pruefbefehl: "uv run --no-project --with pytest --with pytest-xdist --with pyyaml python -m pytest -q -p no:cacheprovider -n auto --maxprocesses 4 test_pflichtcheck.py"
       volllauf: ""

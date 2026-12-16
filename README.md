@@ -49,4 +49,4 @@ sind; jeder andere Lauf geht auf `ubuntu-latest` und zählt zu den Actions-Minut
 Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zulassen`): Wer Schreibrecht hat, kann
 auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
 
-Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q test_pflichtcheck.py`.
+Tests: `uv run --no-project --with pytest --with pytest-xdist --with pyyaml python -m pytest -q -n auto --maxprocesses 4 test_pflichtcheck.py`.
