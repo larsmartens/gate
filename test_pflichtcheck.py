@@ -244,6 +244,8 @@ def schritt(tmp_path, sid, ctx, antworten=(), server=None, cwd=None):
                RUNNER_TEMP=str(tmp_path), GITHUB_WORKSPACE=str(cwd), GITHUB_OUTPUT=str(ausgabe),
                GITHUB_SERVER_URL=(server or tmp_path).as_uri(), GITHUB_REF='refs/heads/main',
                GH_DIR=str(tmp_path / 'github'), GH_STATUS=str(status))
+    if server:
+        env['UV_CACHE_DIR'] = subprocess.check_output(['uv', 'cache', 'dir'], text=True).strip()
     done = subprocess.run(['bash', '-e', '-c', step['run']], env=env, cwd=cwd, text=True, capture_output=True)
     gesetzt = [json.loads(z) for z in status.read_text().splitlines()]
     return SimpleNamespace(rc=done.returncode, out=done.stdout + done.stderr,
@@ -428,16 +430,13 @@ def test_unreadable_base_branch_sets_no_green(tmp_path):
     assert gate(r) == [None]
 
 
-@pytest.fixture(scope='module')
-def rebase_repo(tmp_path_factory):
-    """One approved change, then three ways the PR moved to a newer main: a clean rebase, the same change with
-    different whitespace (same stable patch-id) and a conflict the author resolved by replacing main's edit."""
-    server = tmp_path_factory.mktemp('server')
+def repository(server):
     repo = server / f'{REPO}.git'
     repo.mkdir(parents=True)
 
     def git(*args):
-        return subprocess.check_output(['git', '-C', repo, *args], text=True).strip()
+        return subprocess.check_output(['git', '-C', repo, *args], text=True,
+                                       env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull)).strip()
 
     def commit(text, nachricht):
         (repo / 'script.py').write_text(text)
@@ -449,6 +448,15 @@ def rebase_repo(tmp_path_factory):
     git('config', 'user.name', 'test')
     git('config', 'user.email', 'test@localhost')
     git('config', 'uploadpack.allowFilter', 'true')
+    return repo, git, commit
+
+
+@pytest.fixture(scope='module')
+def rebase_repo(tmp_path_factory):
+    """One approved change, then three ways the PR moved to a newer main: a clean rebase, the same change with
+    different whitespace (same stable patch-id) and a conflict the author resolved by replacing main's edit."""
+    server = tmp_path_factory.mktemp('server')
+    repo, git, commit = repository(server)
     commit('if ok:\n    run()\n', 'base')
     git('switch', '-qc', 'pr')
     freigegeben = commit('if ok:\n    check()\n', 'reviewed')
@@ -479,6 +487,72 @@ def test_land_carries_over_only_a_clean_unchanged_rebase(tmp_path, rebase_repo, 
     antworten[f'{R}/compare/{neu}...{alt}'] = {'merge_base_commit': {'sha': rebase_repo.git('merge-base', neu, alt)}}
     r = urteil(tmp_path, 'pull_request_target', getestet=kopf, server=rebase_repo.server, antworten=antworten)
     assert r.status[-1] == ('gate', erwartet, kopf)
+
+
+# Reduced from agent-harness #568 (quoting) and #968 (multiline decorator).
+QUOTING = r'''FILES = {
+    "agents/shims/rm": "#!/bin/sh\nexec /usr/bin/rm \"$@\"\n",
+}
+'''
+QUOTED = r'''FILES = {
+    "agents/shims/rm": '#!/bin/sh\nexec /usr/bin/rm "$@"\n',
+}
+'''
+DECORATOR = '''@pytest.mark.parametrize("change", [
+    {},
+    {"active": 1},
+    {"list": listing(row(2, 100, 5), row(3, 10, 3))},
+])
+def test_worker_rechecks_a_manual_switch(cli, change):
+    cli.scenario(10.0)
+'''
+WRAPPED = '''@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"active": 1},
+        {"list": listing(row(2, 100, 5), row(3, 10, 3))},
+    ],
+)
+def test_worker_rechecks_a_manual_switch(cli, change):
+    cli.scenario(10.0)
+'''
+
+
+@pytest.mark.parametrize('variante,erwartet', [
+    ('568', 'success'), ('968', 'success'), ('string', 'pending'), ('block', 'pending'),
+    ('mode', 'pending'), ('mixed', 'pending'), ('invalid', 'pending'), ('docstring', 'pending'),
+    ('unauthorized', 'pending'), ('red', 'failure'),
+])
+def test_land_after_ruff(tmp_path, variante, erwartet):
+    repo, git, commit = repository(tmp_path)
+    basis = commit('', 'base')
+    git('switch', '-qc', 'pr')
+    vor, nach = QUOTING, QUOTED
+    if variante == '968':
+        vor, nach = DECORATOR, WRAPPED
+    elif variante == 'string':
+        nach = nach.replace('exec ', 'exec  ')
+    elif variante == 'block':
+        vor, nach = 'if ok:\n    a()\n    b()\n', 'if ok:\n    a()\nb()\n'
+    elif variante == 'invalid':
+        vor, nach = 'if (', 'if (\n'
+    elif variante == 'docstring':  # Ruff itself trims whitespace here, changing __doc__.
+        vor = 'def f():\n    """Doc.   \n    hi  \n    """\n'
+        nach = 'def f():\n    """Doc.\n    hi\n    """\n'
+    alt = commit(vor, 'reviewed')
+    if variante == 'mode':
+        (repo / 'script.py').chmod(0o755)
+    elif variante == 'mixed':
+        (repo / 'extra').touch()
+    kopf = commit(nach, 'after review')
+    antworten = pr_github(dateien_pr=['script.py'], kommentare=[f'LAND {alt}'], getestet=kopf, review_paths='*',
+                          zugehoerig='NONE' if variante == 'unauthorized' else 'OWNER')
+    antworten[f'{R}/compare/{BASIS}...{kopf}']['merge_base_commit'] = {'sha': basis}
+    antworten[f'{R}/compare/{basis}...{alt}'] = {'merge_base_commit': {'sha': basis}}
+    r = urteil(tmp_path / 'run', 'issue_comment' if variante == '968' else 'pull_request_target',
+               getestet=kopf, server=tmp_path, antworten=antworten, pruef='failure' if variante == 'red' else 'success')
+    assert r.status[-1] == ('gate', erwartet, kopf), r.out
 
 
 def push_github(gates, basis_geaendert, kaputt=()):

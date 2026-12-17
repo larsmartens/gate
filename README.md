@@ -24,8 +24,15 @@ Standardzweig) oder ein Konto mit Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in
 
 Nach einem Rebase gilt das letzte LAND desselben PRs weiter, wenn Git den freigegebenen Stand
 konfliktfrei auf die neue gemeinsame Basis übertragen kann und der gesamte Dateibaum genau dem neuen
-Kopf entspricht. Bei Konflikten, Abweichungen oder fehlenden Git-Daten wartet `gate` auf ein neues LAND.
-Der Prüfbefehl läuft für jeden neuen Kopf.
+Kopf entspricht. Bei unveränderter gemeinsamer Basis darf seit dem letzten LAND ausschließlich
+der Inhalt regulärer `.py`-Dateien geändert sein. Für jede davon muss Ruff 0.17.6 den freigegebenen Inhalt
+bytegenau in den neuen überführen (isoliert, Zeilenlänge 120, Ziel Python 3.12 wie in agent-harness).
+Beide Python-Syntaxbäume müssen bis auf Quellpositionen gleich sein, damit etwa ein geänderter
+Docstring ein neues Review erfordert. Der Vergleich liest Git-Objekte ohne Checkout und verwendet
+keine Konfiguration aus dem PR.
+
+Bei Konflikten, anderen Änderungen oder fehlendem Nachweis (etwa ohne `uvx` für Ruff) wartet
+`gate` auf ein neues LAND. Der Prüfbefehl läuft für jeden neuen Kopf.
 
 Ein grüner Prüfbefehl gilt nur für die Basis, auf der er lief; `gate-tests` nennt sie in seiner Beschreibung. Hat der
 Basiszweig seitdem eine Datei des PRs, etwas unter `.github/` oder eine Datei im Wurzelverzeichnis außer Markdown
