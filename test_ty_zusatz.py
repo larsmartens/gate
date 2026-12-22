@@ -237,6 +237,19 @@ def test_skript_mit_abhaengigkeitskopf_als_altfund_gruen(repo):
         assert lauf.returncode == 0, lauf.stdout
 
 
+def test_verschobener_fund_gleicher_art_rot(repo):
+    """Ein Altfund geht, ein gleicher kommt an anderer Stelle: gleich viele Einträge, für ty trotzdem ein neuer Fund."""
+    anderer = "zahl: str = 1\n"
+    (repo / "kopf.py").write_text(KOPF + FEHLER + anderer)
+    sh("git", "add", "-A", cwd=repo)
+    baseline(repo)
+    commit(repo)
+    (repo / "kopf.py").write_text(KOPF + anderer + FEHLER)
+    for lauf in (push(repo), gate(repo)):
+        assert urteile(lauf) == ["ty-altfunde"], lauf.stdout
+        assert "--> kopf.py" in lauf.stdout
+
+
 def test_skript_mit_abhaengigkeitskopf_rot_ohne_baseline(repo):
     konfig = repo / "ty.toml"
     konfig.write_text(konfig.read_text().replace('baseline = ".github/ty-baseline.json"\n', ""))

@@ -49,9 +49,9 @@ def offizielle_hooks():
 
 
 def lesen(pfad):
-    """Die Funde einer Baseline als Zähler über (Datei, Eintrag)."""
+    """Je Datei die Einträge einer Baseline in ihrer Reihenfolge."""
     dateien = json.loads(Path(pfad).read_text(encoding="utf-8"))["files"]
-    return Counter((datei, json.dumps(e, sort_keys=True)) for datei, eintraege in dateien.items() for e in eintraege)
+    return {datei: [json.dumps(e, sort_keys=True) for e in eintraege] for datei, eintraege in dateien.items()}
 
 
 def pruefen(version, args, mit_kopf):
@@ -90,11 +90,13 @@ def pruefen(version, args, mit_kopf):
         if rot := subprocess.call([*ty, "--baseline", str(frisch)]):
             return rot
         neu = lesen(frisch)
-    # ty entscheidet selbst, ob ein neuer Fund rot ist: eine Warnung ist es nur mit error-on-warning.
-    neue = sorted({datei for datei, _ in neu - alt})
-    if neue and (rot := subprocess.call([*nur, *neue])):
+    # Ob ein Fund neu und ob er rot ist, entscheidet ty: Es vergleicht die Einträge einer Datei der Reihe nach, und eine
+    # Warnung ist nur mit error-on-warning rot. Gezählt bliebe ein verschobener Fund gleicher Art unbemerkt.
+    anders = sorted(datei for datei, eintraege in neu.items() if eintraege != alt.get(datei))
+    if anders and (rot := subprocess.call([*nur, *anders])):
         return rot
-    weg = Counter(datei for datei, _ in (alt - neu).elements())
+    weg = {datei: (Counter(alt[datei]) - Counter(neu.get(datei, []))).total() for datei in alt}
+    weg = {datei: zahl for datei, zahl in weg.items() if zahl}
     if not weg:
         return 0
     for datei, zahl in sorted(weg.items()):
