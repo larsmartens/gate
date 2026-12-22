@@ -45,7 +45,7 @@ def commit(repo, nachricht):
 def hook_repo(tmp_path_factory):
     """Dieser Stand des Hook-Repos als Commit, wie pre-commit ihn per rev holt."""
     ziel = tmp_path_factory.mktemp("hook")
-    for name in (".pre-commit-hooks.yaml", "hooks/ty-gate", "hooks/no-mypy-ignore"):
+    for name in (".pre-commit-hooks.yaml", "hooks/ty-push", "hooks/ty-gate", "hooks/no-mypy-ignore"):
         (ziel / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(HERE / name, ziel / name)
     sh("git", "init", "-q", cwd=ziel)
