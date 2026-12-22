@@ -79,9 +79,9 @@ def repo(tmp_path, hook_repo):
     return r
 
 
-def push(repo):
+def push(repo, von="HEAD~1"):
     """Der Hook wie vor dem Push: pre-commit mit dem Bereich vom letzten Push bis HEAD."""
-    von = sh("git", "rev-parse", "HEAD~1", cwd=repo).stdout.strip()
+    von = sh("git", "rev-parse", von, cwd=repo).stdout.strip()
     return sh(
         *PRE_COMMIT,
         "run",
@@ -162,6 +162,57 @@ def test_leerer_push_ueberspringt_ty(repo):
     r = push(repo)
     assert r.returncode == 0, r.stdout + r.stderr
     assert UEBERSPRUNGEN in r.stdout
+
+
+def test_commit_plus_revert_ueberspringt_ty(repo):
+    """Ein Commit samt Revert im selben Push ändert am Ende keine Datei (Abnahme aus agent-harness#1267)."""
+    vorher = (repo / "haupt.py").read_text()
+    (repo / "haupt.py").write_text("from hilfe import zahl\n\nwert: str = zahl()\n")
+    commit(repo, "Fund")
+    (repo / "haupt.py").write_text(vorher)
+    commit(repo, "Revert")
+    r = push(repo, von="HEAD~2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert UEBERSPRUNGEN in r.stdout
+    # der Commit allein ist rot, nur der ganze Bereich ist leer
+    sh("git", "checkout", "-q", "HEAD~1", cwd=repo)
+    assert push(repo).returncode == 1
+
+
+def test_geloeschtes_skript_ohne_endung_mit_altfund_rot(repo):
+    """Der Push löscht nur ein Skript ohne Endung, das die Baseline nennt: ihr Eintrag verwaist
+    (Review von agent-harness#1267)."""
+    (repo / "bin" / "werkzeug").write_text("#!/usr/bin/env python3\nzahl: int = 'eins'\n")
+    sh(
+        *PRE_COMMIT,
+        "run",
+        "ty",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+        env={**os.environ, "TY_GATE": "baseline"},
+    )
+    assert "bin/werkzeug" in json.loads((repo / ".github/ty-baseline.json").read_text())["files"]
+    commit(repo, "Altfund im Skript")
+    (repo / "bin" / "werkzeug").unlink()
+    commit(repo, "Skript weg")
+    for r in (push(repo), gate(repo)):
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "bin/werkzeug: 1 behoben" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("inhalt", ["", "{", "[]", "{}"], ids=["leer", "abgeschnitten", "liste", "ohne-files"])
+def test_kaputte_baseline_rot_mit_erklaerung(repo, inhalt):
+    """Eine unlesbare Baseline ist rot und nennt Datei und Weg zurück, statt mit einem Traceback zu enden
+    (Review von agent-harness#1264)."""
+    (repo / ".github/ty-baseline.json").write_text(inhalt)
+    commit(repo, "Baseline kaputt")
+    r = push(repo)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "fehlt oder ist keine ty-Baseline" in r.stdout, r.stdout
+    assert "Traceback" not in r.stdout + r.stderr
 
 
 def test_nur_gitignore_mit_wirkung_auf_ty_rot(repo):
