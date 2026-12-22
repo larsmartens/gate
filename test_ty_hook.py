@@ -35,7 +35,7 @@ def commit(repo, nachricht):
 def hook_repo(tmp_path_factory):
     """Dieser Stand des Hook-Repos als Commit, wie pre-commit ihn per rev holt."""
     ziel = tmp_path_factory.mktemp("hook")
-    for name in (".pre-commit-hooks.yaml", "hooks/ty-gate"):
+    for name in (".pre-commit-hooks.yaml", "hooks/ty-gate", "hooks/no-mypy-ignore"):
         (ziel / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(HERE / name, ziel / name)
     sh("git", "init", "-q", cwd=ziel)
@@ -256,7 +256,7 @@ def test_mypy_ausnahme_rot(repo):
     commit(repo, "mypy-Ausnahme")
     r = push(repo)
     assert r.returncode == 1
-    assert "no-mypy-ignore" in r.stdout or "type: ignore[code]" in r.stdout
+    assert "haupt.py:3:" in r.stdout, r.stdout
 
 
 def test_requirements_umgebung_loest_drittpakete_auf(repo, tmp_path):

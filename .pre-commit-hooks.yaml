@@ -13,7 +13,7 @@
 - id: no-mypy-ignore
   name: 'kein "# type: ignore[code]" (ty wertet es nicht aus; "# ty: ignore[regel]" schreiben)'
   description: 'ty 1.5.0 unterdrückt mit "# type: ignore[code]" nichts und meldet es auch nicht als überflüssig.'
-  entry: '#\s*type:\s*ignore\['
-  language: pygrep
+  entry: hooks/no-mypy-ignore
+  language: script
   types_or: [python, pyi]
   stages: [pre-push, manual]
