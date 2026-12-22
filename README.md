@@ -24,8 +24,8 @@ Standardzweig) oder ein Konto mit Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in
 
 In jedem Repo sind außerdem Prüfpfad, unabhängig von seinen Listen: Dateien, denen ein Agent, ein Editor oder GitHub
 schon beim Öffnen oder Pushen folgt (`.claude/`, `.codex/`, `.agents/`, `.gemini/`, `.cursor/`, `.vscode/`,
-`.opencode/`, `.devcontainer/`, `.github/`, `.mcp.json`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `*.code-workspace`;
-Liste `AGENTEN` im Schritt Urteil). Über solche Dateien verbreitet sich der Wurm AI Hulud. Grenze: Wer ein Token mit
+`.opencode/`, `.devcontainer/`, `.github/`, `.mcp.json`, `opencode.json`, `.cursorrules`, `AGENTS.md`, `CLAUDE.md`,
+`GEMINI.md` samt `.local` und `.override`, `*.code-workspace`; maßgeblich ist die Liste `AGENTEN` im Schritt Urteil). Über solche Dateien verbreitet sich der Wurm AI Hulud. Grenze: Wer ein Token mit
 Schreibrecht hat, kann auch `LAND` kommentieren; das Gate macht eine solche Änderung sichtbar, es beweist nicht,
 wer sie freigab.
 
