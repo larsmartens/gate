@@ -19,10 +19,8 @@ Warum so (Doku ty 1.5.0 und astral-sh/ty-pre-commit, 22.12.2026):
 - Das ganze Projekt, nicht die geänderten Dateien: eine geänderte Signatur macht ihre Aufrufer in anderen Dateien rot.
 - Auch bei einem Push, der nur ein noch importiertes Modul löscht (always_run): pre-commit gibt gelöschte Dateien
   nicht an einen Typfilter weiter.
-- Vor dem Push überspringt der Hook ty nur, wenn jede Datei, die der Push ändert, anlegt, löscht oder umbenennt (alter
-  und neuer Pfad), reine Doku ist (DOKU: Markdown, Bilder), oder der Push keine Datei ändert; jeder andere Push prüft
-  wie das gate (Lars 22.12.2026: "Nur reine Doku überspringen"). Eine Liste der Dateien, die ty beeinflussen, wäre nie
-  vollständig: ty liest .gitignore und .ignore, und ein Pfad kann von Python zu Shell wechseln.
+- Einen Push, der nur reine Doku ändert, überspringt schon hooks/ty-push, der Einstieg von pre-commit, ohne Python;
+  dieses Skript prüft bei jedem Aufruf.
 - Ein Lauf schreibt eine frische Baseline und vergleicht sie mit der eingecheckten: neue Funde sind rot, und Funde, die
   es nicht mehr gibt, auch. Ein solcher verwaister Eintrag wäre eine überflüssige Ausnahme und ließe einen späteren
   Fund derselben Regel in derselben Spalte der Datei durch; ty selbst meldet ihn nicht.
@@ -51,8 +49,6 @@ HINWEIS = (
     "ty: Befund beheben oder bewusst mit # ty: ignore[<regel>] markieren; eine überflüssige Ausnahme entfernen."
     " Ein Altfund in eingerücktem, umbenanntem oder verschobenem Code zählt als neu."
 )
-# Endungen reiner Doku: ty liest diese Dateien nie, ein Push nur mit ihnen kann sein Ergebnis nicht ändern
-DOKU = (".md", ".markdown", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
 
 
 # git setzt für einen Hook GIT_DIR, aus einer Arbeitskopie von `git worktree` ohne GIT_WORK_TREE; ein git-Aufruf im
@@ -99,15 +95,6 @@ def baseline_pfad(projekt):
         if name == "ty.toml" or daten:
             return projekt / daten["baseline"] if daten.get("baseline") else None
     return None
-
-
-def nur_doku(von, bis):
-    """Ob der Push von..bis nur reine Doku ändert (oder nichts); im Zweifel nein."""
-    try:
-        geaendert = git("diff", "--name-only", "--no-renames", "-z", von, bis).decode().split("\0")
-    except subprocess.CalledProcessError:
-        return False
-    return all(datei.lower().endswith(DOKU) for datei in geaendert if datei)
 
 
 def umgebung_aus_requirements(datei, python):
@@ -202,11 +189,6 @@ def main():
         if rc:
             print(HINWEIS, file=sys.stderr)
         return rc
-
-    von, bis = os.environ.get("PRE_COMMIT_FROM_REF"), os.environ.get("PRE_COMMIT_TO_REF")
-    if von and bis and not args.baseline and nur_doku(von, bis):
-        print("ty: der Push ändert nur Doku")
-        return 0
 
     ziele = [".", *args.include]
     befehl = [*ty_befehl(args, projekt), "--force-exclude", *ziele, *skripte(projekt, ziele)]

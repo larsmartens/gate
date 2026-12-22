@@ -2,9 +2,9 @@
 - id: ty
   name: ty (ganzes Projekt gegen die Baseline)
   description: ty über das ganze Projekt; neue Funde und verwaiste Baseline-Einträge sind rot, siehe hooks/ty-gate.
-  entry: hooks/ty-gate
+  entry: hooks/ty-push
   language: script
-  # Das ganze Projekt, auch wenn der Push nur ein Modul löscht; einen Push nur mit Doku überspringt der Hook selbst.
+  # Das ganze Projekt, auch wenn der Push nur ein Modul löscht; einen Push nur mit Doku überspringt hooks/ty-push.
   always_run: true
   pass_filenames: false
   require_serial: true

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Einstieg des Hooks ty (.pre-commit-hooks.yaml): ein Push, der nur reine Doku ändert (Markdown, Bilder; jede Datei,
+# auch gelöschte, bei einer Umbenennung alter und neuer Pfad) oder nichts ändert, überspringt ty, ohne ein Python zu
+# starten (Lars 22.12.2026: "Nur reine Doku überspringen"; ein Python-Start kostet rund 0,1 s, so viel wie der ganze
+# Test). Jeder andere Aufruf, auch der im gate ohne Push-Bereich, geht an hooks/ty-gate.
+# ty liest diese Dateien nie; was es liest (.gitignore, .ignore, Konfiguration, Skripte ohne Endung), ist offen, darum
+# eine Liste dessen, was übersprungen werden darf, und keine dessen, was ty beeinflusst.
+if [[ -n ${PRE_COMMIT_FROM_REF:-} && -n ${PRE_COMMIT_TO_REF:-} && ${TY_GATE:-} != baseline ]] &&
+  liste=$(git diff --name-only --no-renames -z "$PRE_COMMIT_FROM_REF" "$PRE_COMMIT_TO_REF" | tr '\0' '\n'; exit "${PIPESTATUS[0]}"); then
+  shopt -s nocasematch
+  doku=1
+  while IFS= read -r datei; do
+    [[ -z $datei || $datei =~ \.(md|markdown|png|jpg|jpeg|gif|svg|webp)$ ]] || { doku=0; break; }
+  done <<<"$liste"
+  if ((doku)); then
+    echo "ty: der Push ändert nur Doku"
+    exit 0
+  fi
+fi
+exec python3 "$(dirname "$0")/ty-gate" "$@"
