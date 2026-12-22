@@ -478,3 +478,16 @@ def test_ordner_ausserhalb_des_projekts(repo):
     r = push(repo)
     assert r.returncode == 1 and "scripts/werkzeug.py" in r.stdout, r.stdout
     assert gate(repo).returncode == 1
+
+
+def test_start_ohne_baseline_laedt_keine_schweren_module():
+    # Ein Push mit Python-Änderung zahlt den Start von ty-gate; tomllib, pathlib, tempfile, json, hashlib und shutil
+    # kosteten dort zusammen rund 0,07 s (agenten-werkzeuge-84bn1.21). Sie lädt erst der Weg, der sie braucht.
+    pruefung = (
+        "import sys; p = sys.argv[1]; exec(compile(open(p).read(), p, 'exec'), {'__name__': 'geladen'});"
+        "print(*sorted({'tomllib', 'pathlib', 'tempfile', 'json', 'hashlib', 'shutil'} & set(sys.modules)))"
+    )
+    lauf = subprocess.run(
+        [sys.executable, "-I", "-c", pruefung, str(HERE / "hooks/ty-gate")], capture_output=True, text=True, check=True
+    )
+    assert lauf.stdout.strip() == ""

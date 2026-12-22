@@ -17,4 +17,5 @@ if [[ -n ${PRE_COMMIT_FROM_REF:-} && -n ${PRE_COMMIT_TO_REF:-} && ${TY_GATE:-} !
     exit 0
   fi
 fi
-exec python3 "$(dirname "$0")/ty-gate" "$@"
+# -I: ohne Benutzer-site und PYTHON*-Variablen, ty-gate braucht nur die Standardbibliothek
+exec python3 -I "$(dirname "$0")/ty-gate" "$@"
