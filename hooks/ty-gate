@@ -2,7 +2,8 @@
 """ty über das ganze Projekt gegen seine Baseline, als pre-commit-Hook vor dem Push und im Pflichtcheck gate.
 
 Ein Repo bindet ihn per rev gepinnt ein (.pre-commit-hooks.yaml, Hook `ty`); der Hook ersetzt die Kopien je Repo.
-  hooks/ty-gate [--project DIR] [--uv-run ARGS | --requirements FILE] [--ty-version VERSION|projekt] [--python VER]
+  hooks/ty-gate [--project DIR] [--include PFAD]... [--uv-run ARGS | --requirements FILE] [--ty-version VERSION|projekt]
+                [--python VER]
   hooks/ty-gate ... --baseline      schreibt die Baseline neu aus einem Lauf über das ganze Projekt; über pre-commit:
                                     TY_GATE=baseline pre-commit run ty --hook-stage pre-push --all-files
   hooks/ty-gate ... PFAD...         nur diese Dateien oder Ordner, ohne Baseline-Vergleich
@@ -66,10 +67,10 @@ def ist_python_skript(pfad, erste_zeile=None):
     return erste_zeile.startswith(b"#!") and b"python" in erste_zeile
 
 
-def skripte(projekt):
-    """Die eingecheckten Python-Skripte ohne Endung im Projekt, relativ zum Projektordner."""
+def skripte(projekt, ziele):
+    """Die eingecheckten Python-Skripte ohne Endung in den Zielen, relativ zum Projektordner."""
     try:
-        dateien = git("ls-files", "-z", "--", ".", cwd=projekt).decode().split("\0")
+        dateien = git("ls-files", "-z", "--", *ziele, cwd=projekt).decode().split("\0")
     except subprocess.CalledProcessError:
         return []
     return sorted(d for d in dateien if d and ist_python_skript(os.path.join(projekt, d)))
@@ -182,6 +183,10 @@ def main():
     umgebung.add_argument("--requirements", metavar="FILE")
     p.add_argument("--ty-version", default=TY)
     p.add_argument("--python")
+    # Weitere Ordner außerhalb des ty-Projekts, die ty mit dessen Konfiguration prüft (relativ zum Projektordner, etwa
+    # ../../scripts; src.include erlaubt keine Pfade mit ..). Ihre Funde nimmt ty nicht in die Baseline auf: dort ist
+    # jeder Fund rot (der Baseline-Lauf endet mit 1).
+    p.add_argument("--include", action="append", default=[], metavar="PFAD")
     p.add_argument("--baseline", action="store_true")
     p.add_argument("pfade", nargs="*")
     args = p.parse_args()
@@ -211,7 +216,8 @@ def main():
         print("ty: der Push ändert keine Python-Datei")
         return 0
 
-    befehl = [*ty_befehl(args, projekt), "--force-exclude", ".", *skripte(projekt)]
+    ziele = [".", *args.include]
+    befehl = [*ty_befehl(args, projekt), "--force-exclude", *ziele, *skripte(projekt, ziele)]
     baseline = baseline_pfad(projekt)
     if args.baseline:
         if baseline is None:

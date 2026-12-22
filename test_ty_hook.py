@@ -250,3 +250,40 @@ def test_uv_projekt_im_unterordner(repo):
     commit(repo, "neuer Fund")
     r = push(repo)
     assert r.returncode == 1 and "modul.py:2" in r.stdout, r.stdout
+
+
+def test_ordner_ausserhalb_des_projekts(repo):
+    """--include: ein Ordner neben dem ty-Projekt wird mitgeprüft. ty nimmt Funde außerhalb des Projektordners nicht in
+    die Baseline auf, ein solcher Fund bleibt also immer rot; ein Push ohne Python überspringt weiter."""
+    app = repo / "apps" / "api"
+    app.mkdir(parents=True)
+    (app / "pyproject.toml").write_text('[tool.ty]\nbaseline = "../../.github/api-baseline.json"\n')
+    (app / "m.py").write_text('x: int = "alt"\n')
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "werkzeug.py").write_text("from pathlib import Path\n\nprint(Path.cwd())\n")
+    config = (
+        (repo / ".pre-commit-config.yaml")
+        .read_text()
+        .replace("- id: ty\n", "- id: ty\n        args: [--project, apps/api, --include, ../../scripts]\n")
+    )
+    (repo / ".pre-commit-config.yaml").write_text(config)
+    sh("git", "add", "-A", cwd=repo)
+    sh(
+        *PRE_COMMIT,
+        "run",
+        "ty",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+        env={**os.environ, "TY_GATE": "baseline"},
+    )
+    assert "m.py" in json.loads((repo / ".github/api-baseline.json").read_text())["files"]
+    commit(repo, "Projekt mit scripts")
+    assert gate(repo).returncode == 0
+    (repo / "scripts" / "werkzeug.py").write_text("z: str = 1\n")
+    commit(repo, "neuer Fund in scripts")
+    r = push(repo)
+    assert r.returncode == 1 and "scripts/werkzeug.py" in r.stdout, r.stdout
+    assert gate(repo).returncode == 1

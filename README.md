@@ -80,7 +80,8 @@ repos:
   Konfiguration. Python-Skripte ohne Endung (erste Zeile `#!...python`) prüft er mit. Er läuft auch bei einem Push,
   der nur ein Modul löscht, und überspringt einen Push, der keine Python-Datei und keine Konfiguration ändert.
   Die Baseline schreibt `TY_GATE=baseline pre-commit run ty --hook-stage pre-push --all-files` neu.
-  Optionen: `--project DIR` (ty-Projekt in einem Unterordner), `--uv-run=ARGS` (Drittpakete aus dem uv-Projekt),
+  Optionen: `--project DIR` (ty-Projekt in einem Unterordner), `--include PFAD` (weiterer Ordner außerhalb davon,
+  relativ zum Projekt; ty nimmt dessen Funde nicht in die Baseline auf, jeder ist rot), `--uv-run=ARGS` (Drittpakete aus dem uv-Projekt),
   `--requirements DATEI` (festgeschriebene Pakete in eigener, zwischengespeicherter Umgebung), `--ty-version`
   (Vorgabe im Skript; `projekt` nimmt das ty des uv-Projekts), `--python VER`.
 - `no-mypy-ignore`: ty 1.5.0 wertet `# type: ignore[code]` nicht aus und meldet es nicht als überflüssig.
