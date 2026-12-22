@@ -108,8 +108,9 @@ def test_unveraendert_gruen(repo):
 def test_neuer_fund_rot_vor_dem_push_und_im_gate(repo, datei):
     with (repo / datei).open("a") as f:
         f.write('y: int = "neu"\n')
-    for lauf in (push(repo), gate(repo)):
-        assert urteile(lauf) == ["ty"], lauf.stdout
+    # Im Pflichtcheck sieht ihn auch der volle Lauf von ty-altfunde.
+    for lauf, rot in ((push(repo), ["ty"]), (gate(repo), ["ty", "ty-altfunde"])):
+        assert urteile(lauf) == rot, lauf.stdout
         assert f"--> {datei}" in lauf.stdout
 
 
@@ -195,3 +196,116 @@ def test_uv_projekt_im_unterordner(tmp_path, hook_repo):
     (r / "app/a.py").write_text("import iniconfig\n\nx = iniconfig.IniConfig\n")
     (r / "app/werkzeug").write_text("#!/usr/bin/env python3\n")
     assert urteile(gate(r)) == ["ty-skripte", "ty-altfunde"]
+
+
+KOPF = '# /// script\n# requires-python = ">=3.12"\n# ///\n'
+FEHLER = 'y: int = "neu"\n'
+
+
+def test_skript_mit_abhaengigkeitskopf_rot_vor_dem_push_und_im_gate(repo):
+    """uv check lässt Dateien mit PEP-723-Kopf aus (--exclude-scripts), mit und ohne Endung."""
+    (repo / "kopf.py").write_text(KOPF + FEHLER)
+    (repo / "bin/werkzeug").write_text("#!/usr/bin/env -S uv run --script\n" + KOPF + FEHLER)
+    for lauf in (push(repo), gate(repo)):
+        assert urteile(lauf) == ["ty-altfunde"], lauf.stdout
+        assert "--> kopf.py" in lauf.stdout and "--> bin/werkzeug" in lauf.stdout
+
+
+def test_skript_mit_abhaengigkeitskopf_ohne_fund_oder_ausgenommen_gruen(repo):
+    (repo / "kopf.py").write_text(KOPF + "y: int = 1\n")
+    (repo / "fremd").mkdir()
+    (repo / "fremd/kopf.py").write_text(KOPF + FEHLER)
+    with (repo / "ty.toml").open("a") as f:
+        f.write('exclude = ["fremd/"]\n')
+    for lauf in (push(repo), gate(repo)):
+        assert lauf.returncode == 0, lauf.stdout
+
+
+def test_skript_ausserhalb_von_include_gruen(repo):
+    konfig = repo / "ty.toml"
+    konfig.write_text(konfig.read_text().replace('"/", "bin/werkzeug"', '"alt.py", "bin/werkzeug"'))
+    (repo / "kopf.py").write_text(KOPF + FEHLER)
+    for lauf in (push(repo), gate(repo)):
+        assert lauf.returncode == 0, lauf.stdout
+
+
+def test_skript_mit_abhaengigkeitskopf_als_altfund_gruen(repo):
+    (repo / "kopf.py").write_text(KOPF + FEHLER)
+    sh("git", "add", "-A", cwd=repo)
+    baseline(repo)
+    for lauf in (push(repo), gate(repo)):
+        assert lauf.returncode == 0, lauf.stdout
+
+
+def test_verschobener_fund_gleicher_art_rot(repo):
+    """Ein Altfund geht, ein gleicher kommt an anderer Stelle: gleich viele Einträge, für ty trotzdem ein neuer Fund."""
+    anderer = "zahl: str = 1\n"
+    (repo / "kopf.py").write_text(KOPF + FEHLER + anderer)
+    sh("git", "add", "-A", cwd=repo)
+    baseline(repo)
+    commit(repo)
+    (repo / "kopf.py").write_text(KOPF + anderer + FEHLER)
+    for lauf in (push(repo), gate(repo)):
+        assert urteile(lauf) == ["ty-altfunde"], lauf.stdout
+        assert "--> kopf.py" in lauf.stdout
+
+
+def test_skript_mit_abhaengigkeitskopf_rot_ohne_baseline(repo):
+    konfig = repo / "ty.toml"
+    konfig.write_text(konfig.read_text().replace('baseline = ".github/ty-baseline.json"\n', ""))
+    (repo / ".github/ty-baseline.json").unlink()
+    (repo / "alt.py").write_text("x: int = 1\n")
+    assert gate(repo).returncode == 0
+    (repo / "kopf.py").write_text(KOPF + FEHLER)
+    for lauf in (push(repo), gate(repo)):
+        assert urteile(lauf) == ["ty-altfunde"], lauf.stdout
+
+
+def test_skript_mit_abhaengigkeitskopf_rot_aus_git_worktree(repo, tmp_path):
+    """Beim Push aus einer git-worktree-Kopie setzt git für den Hook GIT_DIR ohne GIT_WORK_TREE."""
+    kopie = tmp_path / "kopie"
+    sh("git", "worktree", "add", "-q", "-b", "zweig", str(kopie), cwd=repo)
+    (kopie / "kopf.py").write_text(KOPF + FEHLER)
+    commit(kopie)
+    umgebung = {**os.environ, "GIT_DIR": sh("git", "rev-parse", "--absolute-git-dir", cwd=kopie).stdout.strip()}
+    r = sh(*PRE_COMMIT, "--from-ref", "HEAD~1", "--to-ref", "HEAD", cwd=kopie, env=umgebung, check=False)
+    assert urteile(r) == ["ty-altfunde"] and "--> kopf.py" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("args, rot", [("[--frozen]", ["ty-altfunde"]), ("[--frozen, --all-packages]", ["ty"])])
+def test_workspace_mitglied_rot_im_gate(tmp_path, hook_repo, args, rot):
+    """uv check prüft Workspace-Mitglieder nur mit --all-packages; fehlt es, meldet der volle Lauf den Fund."""
+    r = tmp_path / "repo"
+    (r / "teil").mkdir(parents=True)
+    einbinden(r, hook_repo, args)
+    projekt = '[project]\nname = "{}"\nversion = "0"\nrequires-python = ">=3.12"\n[tool.uv]\npackage = false\n'
+    (r / "pyproject.toml").write_text(
+        projekt.format("wurzel") + '[tool.uv.workspace]\nmembers = ["teil"]\n[tool.ty.src]\ninclude = ["/"]\n'
+    )
+    (r / "teil/pyproject.toml").write_text(projekt.format("teil"))
+    (r / "teil/a.py").write_text("y: int = 1\n")
+    (r / ".gitignore").write_text(".venv\n")
+    sh("uv", "lock", "--quiet", cwd=r)
+    sh("git", "init", "-q", cwd=r)
+    gruen = gate(r)
+    assert gruen.returncode == 0, gruen.stdout
+    (r / "teil/a.py").write_text(FEHLER)
+    lauf = gate(r)
+    assert "teil/a.py:1:" in lauf.stdout, lauf.stdout
+    assert set(rot) <= set(urteile(lauf)), lauf.stdout
+
+
+def test_zweiter_ty_hook_zaehlt_mit(tmp_path, hook_repo):
+    """Ein Repo kann zwei Ordner mit je einem Hook ty prüfen; beide bekommen den vollen Lauf."""
+    r = tmp_path / "repo"
+    for ordner in ("a", "b"):
+        (r / ordner).mkdir(parents=True)
+        (r / ordner / "ty.toml").write_text('[src]\ninclude = ["/"]\n')
+        (r / ordner / "m.py").write_text(KOPF + "y: int = 1\n")
+    einbinden(r, hook_repo, "[--directory, a]\n      - id: ty\n        args: [--directory, b]", "[--directory, a]")
+    sh("git", "init", "-q", cwd=r)
+    commit(r)
+    assert gate(r).returncode == 0
+    (r / "b/m.py").write_text(KOPF + FEHLER)
+    for lauf in (push(r), gate(r)):
+        assert urteile(lauf) == ["ty-altfunde"], lauf.stdout
