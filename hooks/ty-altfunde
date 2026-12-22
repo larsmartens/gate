@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
-# Einstieg des Hooks ty-altfunde: vor dem Push (pre-commit nennt dann den Bereich) endet er, ohne uv und Python zu
-# starten; das spart je Push rund 0,2 s. Im Pflichtcheck und beim Schreiben der Baseline läuft hooks/ty-altfunde.py.
+# Einstieg des Hooks ty-altfunde. Im Pflichtcheck und beim Schreiben der Baseline läuft hooks/ty-altfunde.py über das
+# ganze Projekt. Vor dem Push (pre-commit nennt dann den Bereich) bekommt es nur die Dateien mit PEP-723-Kopf, die der
+# Hook ty auslässt; hat das Repo keine, endet der Hook hier, ohne uv und Python zu starten.
+set -euo pipefail
+kopf='^# /// script[[:space:]]*$'
+dateien=()
 if [[ -n ${PRE_COMMIT_FROM_REF:-} && ${TY_GATE:-} != baseline ]]; then
-  echo "ty-altfunde: läuft im Pflichtcheck, nicht vor dem Push"
-  exit 0
+  # Zwei Suchen statt einer über alle Dateien: sonst liest git grep auch große PDF und Bilder.
+  mapfile -d '' -t dateien < <(
+    git grep -lzE "$kopf" -- '*.py' '*.pyi' || [[ $? == 1 ]]
+    git grep -lzE "$kopf" -- . ':(exclude,glob)**/*.*' || [[ $? == 1 ]]
+  )
+  wait $! # ein Fehler von git grep ist rot, nicht „keine Datei“
+  if ((${#dateien[@]} == 0)); then
+    echo "ty-altfunde: keine Datei mit PEP-723-Kopf; der ganze Lauf kommt im Pflichtcheck"
+    exit 0
+  fi
 fi
-exec uv run --quiet --script "$(dirname "$0")/ty-altfunde.py"
+exec uv run --quiet --script "$(dirname "$0")/ty-altfunde.py" "${dateien[@]}"

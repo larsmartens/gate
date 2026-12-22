@@ -87,16 +87,24 @@ repos:
       - id: no-mypy-ignore
 ```
 
-Der offizielle Hook prüft das ganze Projekt gegen die Baseline aus der ty-Konfiguration, auch bei einem Push, der nur ein
-Modul löscht oder nur Doku ändert. Drittpakete löst er nur aus der `pyproject.toml` im geprüften Ordner auf; liegt sie
-woanders (`--project`), prüft er nur jenen Ordner und bleibt für den Rest grün. Die Zusätze schließen zwei Lücken:
+Der offizielle Hook läuft bei jedem Push über das Projekt und prüft gegen die Baseline aus der ty-Konfiguration, auch wenn
+der Push nur ein Modul löscht oder nur Doku ändert. Drittpakete löst er nur aus der `pyproject.toml` im geprüften Ordner auf;
+liegt sie woanders (`--project`), prüft er nur jenen Ordner und bleibt für den Rest grün. Er lässt aus, ohne es zu melden:
+
+- Skripte ohne Endung, die nicht einzeln in `src.include` stehen,
+- Dateien mit PEP-723-Kopf (`# /// script`); `uv check` übergibt ty immer `--exclude-scripts` (astral-sh/ty-pre-commit#54),
+- Mitglieder eines uv-Workspace. Dagegen hilft `--all-packages` in `args`.
+
+Die Zusätze schließen das und melden behobene Altfunde:
 
 - `ty-skripte` (`hooks/ty-skripte`): rot, wenn ein Python-Skript ohne Endung (erste Zeile `#!...python` oder
   `#!...uv run ... --script`) in `src.include` der ty-Konfiguration fehlt; ty prüft es nur, wenn es dort einzeln steht. Für den
   übrigen Baum steht dort `"/"`, denn `"."` trifft in ty 1.5.0 nichts und ist ebenfalls rot.
-- `ty-altfunde` (`hooks/ty-altfunde.py`): rot, wenn die Baseline Funde hält, die es nicht mehr gibt. Er braucht einen zweiten
-  ty-Lauf und läuft darum nur im Pflichtcheck (`--all-files`), nicht vor dem Push. Version und Argumente nimmt er vom Hook
-  `ty`. Die Baseline schreibt `TY_GATE=baseline pre-commit run ty-altfunde --hook-stage pre-push --all-files` neu.
+- `ty-altfunde` (`hooks/ty-altfunde.py`): vergleicht im Pflichtcheck (`--all-files`) den vollen Lauf von `ty check` mit der
+  Baseline. Rot bei einem neuen Fund, den der Hook `ty` nicht sieht, und bei einem Altfund, den es nicht mehr gibt. Vor dem
+  Push prüft er nur die Dateien mit PEP-723-Kopf; ein Workspace-Mitglied ohne `--all-packages` wird erst im Pflichtcheck rot.
+  Version und Argumente nimmt er von jedem Hook `ty` im Repo. Die Baseline schreibt
+  `TY_GATE=baseline pre-commit run ty-altfunde --hook-stage pre-push --all-files` neu.
 - `no-mypy-ignore`: ty 1.5.0 wertet `# type: ignore[code]` nicht aus und meldet es nicht als überflüssig.
 
 Der frühere gemeinsame Hook bleibt, bis das letzte Repo umgestellt ist (agenten-werkzeuge-84bn1.20):
