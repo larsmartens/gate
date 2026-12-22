@@ -172,6 +172,69 @@ def test_fund_in_skript_ohne_endung_rot(repo):
     assert "bin/werkzeug" in r.stdout
 
 
+def test_fund_in_uv_skript_ohne_endung_rot(repo):
+    """Ein PEP-723-Skript, das `uv run --script` startet, nennt python nicht in seiner ersten Zeile."""
+    (repo / "bin" / "uv-werkzeug").write_text("#!/usr/bin/env -S uv run --script\nzahl: int = 'eins'\n")
+    commit(repo, "Fund im uv-Skript")
+    r = push(repo)
+    assert r.returncode == 1
+    assert "bin/uv-werkzeug" in r.stdout
+
+
+def test_echter_push_aus_verknuepfter_arbeitskopie_projekt_im_unterordner(repo, tmp_path):
+    """git push aus einer Arbeitskopie von git worktree: git setzt für den Hook GIT_DIR ohne GIT_WORK_TREE. Das Skript
+    ohne Endung im Projekt-Unterordner wird trotzdem geprüft (gt#5505)."""
+    app = repo / "app"
+    (app / "tools").mkdir(parents=True)
+    (app / "ty.toml").write_text('baseline = "ty-baseline.json"\n')
+    (app / "modul.py").write_text('x: int = "alt"\n')
+    (app / "tools" / "werkzeug").write_text("#!/usr/bin/env python3\nprint('ok')\n")
+    config = (
+        (repo / ".pre-commit-config.yaml")
+        .read_text()
+        .replace("- id: ty\n", "- id: ty\n        args: [--project, app]\n")
+    )
+    (repo / ".pre-commit-config.yaml").write_text(config)
+    sh("git", "add", "-A", cwd=repo)
+    sh(
+        *PRE_COMMIT,
+        "run",
+        "ty",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+        env={**os.environ, "TY_GATE": "baseline"},
+    )
+    commit(repo, "Projekt im Unterordner")
+    # nur der von pre-commit installierte Hook, nicht ein globaler core.hooksPath dieses Rechners
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    entfernt = tmp_path / "entfernt.git"
+    sh("git", "init", "-q", "--bare", str(entfernt), cwd=tmp_path)
+    sh("git", "remote", "add", "origin", str(entfernt), cwd=repo)
+    sh("git", "push", "-q", "origin", "HEAD:refs/heads/main", cwd=repo, env=env)
+    sh(*PRE_COMMIT, "install", "-t", "pre-push", cwd=repo, env=env)
+    kopie = tmp_path / "kopie"
+    sh("git", "worktree", "add", "-q", "-b", "zweig", str(kopie), cwd=repo)
+    (kopie / "app" / "tools" / "werkzeug").write_text("#!/usr/bin/env python3\nzahl: int = 'eins'\n")
+    sh("git", "add", "app/tools/werkzeug", cwd=kopie)
+    sh(
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-qm",
+        "Fund im Skript",
+        cwd=kopie,
+    )
+    r = sh("git", "push", "origin", "zweig", cwd=kopie, check=False, env=env)
+    assert r.returncode != 0, r.stdout + r.stderr
+    assert "tools/werkzeug" in r.stdout + r.stderr
+
+
 def test_ueberfluessige_ausnahme_rot(repo):
     (repo / "hilfe.py").write_text("def zahl() -> int:\n    return 1  # ty: ignore[invalid-return-type]\n")
     commit(repo, "überflüssige Ausnahme")
@@ -198,10 +261,10 @@ def test_mypy_ausnahme_rot(repo):
 
 def test_requirements_umgebung_loest_drittpakete_auf(repo, tmp_path):
     """--requirements: ty sieht die festgeschriebenen Pakete, ohne sie ist der Import rot."""
-    (repo / "netz.py").write_text("import six\n\nprint(six.PY3)\n")
+    (repo / "netz.py").write_text('import inflection\n\nprint(inflection.camelize("a_b"))\n')
     commit(repo, "Drittpaket")
     assert gate(repo).returncode == 1
-    (repo / "ty-requirements.txt").write_text("six==1.17.0\n")
+    (repo / "ty-requirements.txt").write_text("inflection==0.5.1\n")
     config = (
         (repo / ".pre-commit-config.yaml")
         .read_text()

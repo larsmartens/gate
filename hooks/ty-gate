@@ -24,7 +24,8 @@ Warum so (Doku ty 1.5.0 und astral-sh/ty-pre-commit, 22.12.2026):
   es nicht mehr gibt, auch. Ein solcher verwaister Eintrag wäre eine überflüssige Ausnahme und ließe einen späteren
   Fund derselben Regel in derselben Spalte der Datei durch; ty selbst meldet ihn nicht.
 - ty prüft eine Datei ohne .py-Endung nur, wenn sie genannt ist. Der Hook nennt jedes eingecheckte Skript, dessen erste
-  Zeile `#!...python` ist, so wird ein neues Skript ohne weiteren Schritt mitgeprüft.
+  Zeile `#!...python` oder `#!...uv run ... --script` (PEP 723) ist, so wird ein neues Skript ohne weiteren Schritt
+  mitgeprüft.
 - Die Baseline kennt einen Fund an Datei, Regel und Spalte: verschobener Code behält ihn, eingerückter, umbenannter
   oder in eine andere Datei verschobener Altcode zeigt ihn wieder.
 """
@@ -51,8 +52,13 @@ HINWEIS = (
 KONFIGURATION = {"ty.toml", "pyproject.toml", "uv.lock", ".pre-commit-config.yaml"}
 
 
+# git setzt für einen Hook GIT_DIR, aus einer Arbeitskopie von `git worktree` ohne GIT_WORK_TREE; ein git-Aufruf im
+# Projekt-Unterordner nähme dann diesen als Wurzel des Repos. Ohne diese Variablen findet git das Repo vom Ordner aus.
+GIT_UMGEBUNG = {k: v for k, v in os.environ.items() if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX"}}
+
+
 def git(*args, cwd=None):
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True, env=GIT_UMGEBUNG).stdout
 
 
 def ist_python_skript(pfad, erste_zeile=None):
@@ -64,7 +70,9 @@ def ist_python_skript(pfad, erste_zeile=None):
             return False
         with open(pfad, "rb") as f:
             erste_zeile = f.readline()
-    return erste_zeile.startswith(b"#!") and b"python" in erste_zeile
+    if not erste_zeile.startswith(b"#!"):
+        return False
+    return b"python" in erste_zeile or (b"uv run" in erste_zeile and b"--script" in erste_zeile)
 
 
 def skripte(projekt, ziele):
