@@ -94,7 +94,7 @@ woanders (`--project`), prüft er nur jenen Ordner und bleibt für den Rest grü
 - `ty-skripte` (`hooks/ty-skripte`): rot, wenn ein Python-Skript ohne Endung (erste Zeile `#!...python` oder
   `#!...uv run ... --script`) in `src.include` der ty-Konfiguration fehlt; ty prüft es nur, wenn es dort einzeln steht. Für den
   übrigen Baum steht dort `"/"`, denn `"."` trifft in ty 1.5.0 nichts und ist ebenfalls rot.
-- `ty-altfunde` (`hooks/ty-altfunde`): rot, wenn die Baseline Funde hält, die es nicht mehr gibt. Er braucht einen zweiten
+- `ty-altfunde` (`hooks/ty-altfunde.py`): rot, wenn die Baseline Funde hält, die es nicht mehr gibt. Er braucht einen zweiten
   ty-Lauf und läuft darum nur im Pflichtcheck (`--all-files`), nicht vor dem Push. Version und Argumente nimmt er vom Hook
   `ty`. Die Baseline schreibt `TY_GATE=baseline pre-commit run ty-altfunde --hook-stage pre-push --all-files` neu.
 - `no-mypy-ignore`: ty 1.5.0 wertet `# type: ignore[code]` nicht aus und meldet es nicht als überflüssig.

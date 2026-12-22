@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tomllib
 
+from ty_konfig import ty_konfig
+
 # git setzt für einen Hook GIT_DIR, aus einer Arbeitskopie von `git worktree` ohne GIT_WORK_TREE; ein git-Aufruf im
 # Projekt-Unterordner nähme dann diesen als Wurzel des Repos.
 GIT_UMGEBUNG = {k: v for k, v in os.environ.items() if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX"}}
@@ -31,21 +33,6 @@ def ist_python_skript(pfad):
     return b"python" in erste_zeile or (b"uv run" in erste_zeile and b"--script" in erste_zeile)
 
 
-def ty_src(projekt):
-    """Datei und Abschnitt src der ty-Konfiguration: ty.toml geht [tool.ty] in pyproject.toml vor, wie bei ty."""
-    for name, schluessel in (("ty.toml", ()), ("pyproject.toml", ("tool", "ty"))):
-        datei = os.path.join(projekt, name)
-        if not os.path.isfile(datei):
-            continue
-        with open(datei, "rb") as f:
-            daten = tomllib.load(f)
-        for teil in schluessel:
-            daten = daten.get(teil, {})
-        if name == "ty.toml" or daten:
-            return name, daten.get("src", {})
-    return "ty.toml", {}
-
-
 def pfad(eintrag):
     return eintrag.removeprefix("./").strip("/")
 
@@ -56,13 +43,13 @@ def main(argv):
         return 2
     projekt = argv[1] if argv else "."
     try:
-        name, src = ty_src(projekt)
+        ort, konfig = ty_konfig(projekt)
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as fehler:
         print(f"ty: die ty-Konfiguration ist nicht lesbar: {fehler}", file=sys.stderr)
         return 1
+    src = konfig.get("src", {})
     include = src.get("include", [])
-    abschnitt = "[src]" if name == "ty.toml" else "[tool.ty.src]"
-    ort = os.path.normpath(os.path.join(projekt, name))
+    abschnitt = "[src]" if ort.name == "ty.toml" else "[tool.ty.src]"
     if "." in include:
         print(
             f'ty: "." in {abschnitt} include ({ort}) trifft nichts; für den ganzen Baum "/" schreiben', file=sys.stderr

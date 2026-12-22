@@ -23,7 +23,7 @@
   minimum_pre_commit_version: "3.2.0"
 - id: ty-altfunde
   name: die ty-Baseline hält keine behobenen Funde (nur im Pflichtcheck)
-  description: Rot, wenn die Baseline Einträge zu Funden hält, die es nicht mehr gibt, siehe hooks/ty-altfunde.
+  description: Rot, wenn die Baseline Einträge zu Funden hält, die es nicht mehr gibt, siehe hooks/ty-altfunde.py.
   entry: hooks/ty-altfunde
   language: script
   always_run: true

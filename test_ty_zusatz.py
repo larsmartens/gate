@@ -47,10 +47,10 @@ def einbinden(repo, hook_repo, ty_args="[]", skripte_args="[]"):
     )
 
 
-@pytest.fixture
-def repo(tmp_path, hook_repo):
+@pytest.fixture(scope="module")
+def vorlage(tmp_path_factory, hook_repo):
     """Ein Repo ohne pyproject.toml, mit einem Altfund und einem eingetragenen Skript ohne Endung."""
-    r = tmp_path / "repo"
+    r = tmp_path_factory.mktemp("vorlage") / "repo"
     (r / "bin").mkdir(parents=True)
     (r / ".github").mkdir()
     einbinden(r, hook_repo)
@@ -66,6 +66,11 @@ def repo(tmp_path, hook_repo):
     assert list(json.loads((r / ".github/ty-baseline.json").read_text())["files"]) == ["alt.py"]
     commit(r)
     return r
+
+
+@pytest.fixture
+def repo(tmp_path, vorlage):
+    return shutil.copytree(vorlage, tmp_path / "repo")
 
 
 def gate(repo):
