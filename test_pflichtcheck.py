@@ -402,7 +402,7 @@ def test_without_review_paths_file_every_path_is_one(tmp_path):
 
 @pytest.mark.parametrize('datei', [
     '.claude/settings.json', '.gemini/settings.json', '.cursor/rules/setup.mdc', '.vscode/tasks.json',   # AI Hulud
-    '.github/workflows/ci.yml', '.mcp.json', 'app/.codex/config.toml', 'app/AGENTS.md', 'x.code-workspace',
+    '.github/workflows/ci.yml', '.mcp.json', 'app/.codex/config.toml', '.claude/hooks/start.sh', 'x.code-workspace',
     '.Claude/settings.json', '.claude',   # another case on macOS and Windows; a symlink in place of the folder
 ])
 def test_agent_settings_wait_for_land_in_every_repository(tmp_path, datei):
@@ -412,8 +412,9 @@ def test_agent_settings_wait_for_land_in_every_repository(tmp_path, datei):
         'success']
 
 
-def test_names_that_only_resemble_agent_settings_need_no_land(tmp_path):
-    dateien = ['src/claude/settings.json', 'docs/agents.md.txt', 'my.claude/x', 'vscode/tasks.json', 'mcp.json']
+def test_skills_rules_and_similar_names_need_no_land_by_themselves(tmp_path):
+    dateien = ['AGENTS.md', 'app/CLAUDE.md', '.claude/skills/x/SKILL.md', '.agents/skills/x/SKILL.md',
+               'src/claude/settings.json', 'docs/agents.md.txt', 'my.claude/x', 'vscode/tasks.json', 'mcp.json']
     assert gate(urteil(tmp_path, dateien_pr=dateien, hoch=None)) == ['success']
 
 
