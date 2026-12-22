@@ -27,7 +27,17 @@ def sh(*args, cwd, check=True, env=None):
 
 def commit(repo, nachricht):
     sh("git", "add", "-A", cwd=repo)
-    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", nachricht, cwd=repo)
+    sh(
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-qm",
+        nachricht,
+        cwd=repo,
+    )
     return sh("git", "rev-parse", "HEAD", cwd=repo).stdout.strip()
 
 
@@ -88,7 +98,15 @@ def push(repo):
 
 def gate(repo):
     """Der Hook wie im gate: PREPUSH über alle Dateien."""
-    return sh(*PRE_COMMIT, "run", "--hook-stage", "pre-push", "--all-files", cwd=repo, check=False)
+    return sh(
+        *PRE_COMMIT,
+        "run",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+    )
 
 
 def test_unveraendert_gruen(repo):
@@ -96,12 +114,104 @@ def test_unveraendert_gruen(repo):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_push_ohne_python_ueberspringt_ty(repo):
+UEBERSPRUNGEN = "ty: der Push ändert nur Doku"
+
+
+def test_push_nur_mit_markdown_ueberspringt_ty(repo):
     (repo / "README.md").write_text("Anderer Text\n")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "neu.MD").write_text("Neu\n")
     commit(repo, "nur Text")
     r = push(repo)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "der Push ändert keine Python-Datei" in r.stdout
+    assert UEBERSPRUNGEN in r.stdout
+
+
+def test_push_nur_mit_bildern_und_geloeschter_doku_ueberspringt_ty(repo):
+    for name in (
+        "bild.png",
+        "foto.jpg",
+        "foto.jpeg",
+        "anim.gif",
+        "grafik.svg",
+        "bild.webp",
+    ):
+        (repo / name).write_bytes(b"\x89")
+    (repo / "README.md").unlink()
+    commit(repo, "Bilder, README weg")
+    r = push(repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert UEBERSPRUNGEN in r.stdout
+
+
+def test_leerer_push_ueberspringt_ty(repo):
+    sh(
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "leer",
+        cwd=repo,
+    )
+    r = push(repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert UEBERSPRUNGEN in r.stdout
+
+
+def test_nur_gitignore_mit_wirkung_auf_ty_rot(repo):
+    """ty liest .gitignore: eine ignorierte Datei mit Altfund fällt aus der Prüfung, ihr Baseline-Eintrag verwaist,
+    obwohl der Push keine Python-Datei ändert (Gegenprobe der Ursachensuche in agent-harness#1267)."""
+    (repo / ".gitignore").write_text("/alt.py\n")
+    commit(repo, "ignoriert alt.py")
+    for r in (push(repo), gate(repo)):
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "alt.py: 1 behoben" in r.stdout, r.stdout
+
+
+def test_python_skript_am_selben_pfad_zu_shell_rot(repo):
+    """Ein Skript ohne Endung mit Altfund wird am selben Pfad zu Shell: ty prüft es nicht mehr, der Eintrag verwaist
+    (Gegenprobe der Ursachensuche in agent-harness#1267)."""
+    (repo / "bin" / "werkzeug").write_text("#!/usr/bin/env python3\nzahl: int = 'eins'\n")
+    sh(
+        *PRE_COMMIT,
+        "run",
+        "ty",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+        env={**os.environ, "TY_GATE": "baseline"},
+    )
+    assert "bin/werkzeug" in json.loads((repo / ".github/ty-baseline.json").read_text())["files"]
+    commit(repo, "Altfund im Skript")
+    (repo / "bin" / "werkzeug").write_text("#!/bin/sh\necho ok\n")
+    commit(repo, "Skript wird Shell")
+    for r in (push(repo), gate(repo)):
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "bin/werkzeug: 1 behoben" in r.stdout, r.stdout
+
+
+def test_python_datei_zu_doku_umbenannt_rot(repo):
+    """Der alte Pfad einer Umbenennung zählt: alt.py wird zu alt.md, sein Baseline-Eintrag verwaist."""
+    sh("git", "mv", "alt.py", "alt.md", cwd=repo)
+    commit(repo, "alt.py wird Doku")
+    r = push(repo)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "alt.py: 1 behoben" in r.stdout, r.stdout
+
+
+def test_doku_und_python_im_selben_push_rot(repo):
+    (repo / "README.md").write_text("Anderer Text\n")
+    (repo / "haupt.py").write_text("from hilfe import zahl\n\nwert: str = zahl()\n")
+    commit(repo, "Text und Fund")
+    r = push(repo)
+    assert r.returncode == 1 and "invalid-assignment" in r.stdout, r.stdout
 
 
 def test_push_der_nur_ein_importiertes_modul_loescht_rot(repo):
@@ -268,12 +378,24 @@ def test_requirements_umgebung_loest_drittpakete_auf(repo, tmp_path):
     config = (
         (repo / ".pre-commit-config.yaml")
         .read_text()
-        .replace("- id: ty\n", "- id: ty\n        args: [--requirements, ty-requirements.txt]\n")
+        .replace(
+            "- id: ty\n",
+            "- id: ty\n        args: [--requirements, ty-requirements.txt]\n",
+        )
     )
     (repo / ".pre-commit-config.yaml").write_text(config)
     commit(repo, "festgeschrieben")
     env = {**os.environ, "XDG_CACHE_HOME": str(tmp_path / "cache")}
-    r = sh(*PRE_COMMIT, "run", "--hook-stage", "pre-push", "--all-files", cwd=repo, check=False, env=env)
+    r = sh(
+        *PRE_COMMIT,
+        "run",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+        env=env,
+    )
     assert r.returncode == 0, r.stdout + r.stderr
 
 
@@ -290,7 +412,10 @@ def test_uv_projekt_im_unterordner(repo):
     config = (
         (repo / ".pre-commit-config.yaml")
         .read_text()
-        .replace("- id: ty\n", "- id: ty\n        args: [--project, app, '--uv-run=--frozen']\n")
+        .replace(
+            "- id: ty\n",
+            "- id: ty\n        args: [--project, app, '--uv-run=--frozen']\n",
+        )
     )
     (repo / ".pre-commit-config.yaml").write_text(config)
     sh("git", "add", "-A", cwd=repo)  # pre-commit verlangt eine gestagte Konfiguration
@@ -327,7 +452,10 @@ def test_ordner_ausserhalb_des_projekts(repo):
     config = (
         (repo / ".pre-commit-config.yaml")
         .read_text()
-        .replace("- id: ty\n", "- id: ty\n        args: [--project, apps/api, --include, ../../scripts]\n")
+        .replace(
+            "- id: ty\n",
+            "- id: ty\n        args: [--project, apps/api, --include, ../../scripts]\n",
+        )
     )
     (repo / ".pre-commit-config.yaml").write_text(config)
     sh("git", "add", "-A", cwd=repo)
