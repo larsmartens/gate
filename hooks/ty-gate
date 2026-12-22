@@ -32,9 +32,8 @@ Warum so (Doku ty 1.5.0 und astral-sh/ty-pre-commit, 22.12.2026):
 """
 
 # Oben nur, was jeder Lauf braucht: ein Push mit Python-Änderung zahlt den Start dieses Skripts, und die übrigen Module
-# (tomllib, pathlib, tempfile, json, hashlib, shutil) kosteten zusammen rund 0,07 s. Sie laden erst die Wege, die sie
-# brauchen (Baseline, --requirements).
-import argparse
+# (argparse, tomllib, pathlib, tempfile, json, hashlib, shutil) kosteten zusammen rund 0,07 s. Sie laden erst die Wege,
+# die sie brauchen (Baseline, --requirements, ein Aufruf, den argumente() nicht kennt).
 import os
 import subprocess
 import sys
@@ -167,7 +166,44 @@ def vergleich(alt_pfad, frisch_pfad):
     return 3 if any(weg.values()) else 0
 
 
-def main():
+class Argumente:
+    def __init__(self, **werte):
+        self.__dict__.update(werte)
+
+
+MIT_WERT = {"--project", "--uv-run", "--requirements", "--ty-version", "--python", "--include"}
+
+
+def argumente(argv):
+    """Die übliche Befehlszeile ohne argparse; None bei allem anderen (dann parst argparse und meldet Fehler)."""
+    a = Argumente(project=".", uv_run=None, requirements=None, ty_version=TY, python=None, include=[], baseline=False)
+    a.pfade = []
+    i = 0
+    while i < len(argv):
+        name, gleich, wert = argv[i].partition("=")
+        if name in MIT_WERT:
+            if not gleich:
+                i += 1
+                if i == len(argv):
+                    return None
+                wert = argv[i]
+            if name == "--include":
+                a.include.append(wert)
+            else:
+                setattr(a, name[2:].replace("-", "_"), wert)
+        elif argv[i] == "--baseline":
+            a.baseline = True
+        elif argv[i].startswith("-"):
+            return None
+        else:
+            a.pfade.append(argv[i])
+        i += 1
+    return None if a.uv_run is not None and a.requirements else a
+
+
+def parser():
+    import argparse
+
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--project", default=".")
     umgebung = p.add_mutually_exclusive_group()
@@ -181,10 +217,14 @@ def main():
     p.add_argument("--include", action="append", default=[], metavar="PFAD")
     p.add_argument("--baseline", action="store_true")
     p.add_argument("pfade", nargs="*")
-    args = p.parse_args()
+    return p
+
+
+def main():
+    args = argumente(sys.argv[1:]) or parser().parse_args()
     args.baseline = args.baseline or os.environ.get("TY_GATE") == "baseline"
     if args.ty_version == "projekt" and args.uv_run is None:
-        p.error("--ty-version projekt braucht --uv-run")
+        parser().error("--ty-version projekt braucht --uv-run")
     if args.requirements:
         args.requirements = os.path.abspath(args.requirements)
     projekt = os.path.realpath(args.project)

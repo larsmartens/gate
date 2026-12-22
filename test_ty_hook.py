@@ -6,6 +6,7 @@ oder wie das gate (PREPUSH: --all-files) auf.
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -481,13 +482,33 @@ def test_ordner_ausserhalb_des_projekts(repo):
 
 
 def test_start_ohne_baseline_laedt_keine_schweren_module():
-    # Ein Push mit Python-Änderung zahlt den Start von ty-gate; tomllib, pathlib, tempfile, json, hashlib und shutil
-    # kosteten dort zusammen rund 0,07 s (agenten-werkzeuge-84bn1.21). Sie lädt erst der Weg, der sie braucht.
+    # Ein Push mit Python-Änderung zahlt den Start von ty-gate; argparse, tomllib, pathlib, tempfile, json, hashlib und
+    # shutil kosteten dort zusammen rund 0,07 s (agenten-werkzeuge-84bn1.21). Sie lädt erst der Weg, der sie braucht.
     pruefung = (
         "import sys; p = sys.argv[1]; exec(compile(open(p).read(), p, 'exec'), {'__name__': 'geladen'});"
-        "print(*sorted({'tomllib', 'pathlib', 'tempfile', 'json', 'hashlib', 'shutil'} & set(sys.modules)))"
+        "print(*sorted({'argparse', 'tomllib', 'pathlib', 'tempfile', 'json', 'hashlib', 'shutil'} & set(sys.modules)))"
     )
     lauf = subprocess.run(
         [sys.executable, "-I", "-c", pruefung, str(HERE / "hooks/ty-gate")], capture_output=True, text=True, check=True
     )
     assert lauf.stdout.strip() == ""
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--uv-run=--no-sync", "--ty-version", "projekt"],
+        ["--requirements", "requirements-test.txt", "--python", "3.14"],
+        ["--project", "app", "--include", "../x", "--include=../y", "--baseline", "a.py", "b"],
+        [],
+    ],
+)
+def test_eigener_parser_wie_argparse(argv):
+    g = runpy.run_path(str(HERE / "hooks/ty-gate"), run_name="geladen")
+    assert vars(g["argumente"](argv)) == vars(g["parser"]().parse_args(argv))
+
+
+@pytest.mark.parametrize("argv", [["--proj", "x"], ["--uv-run"], ["--uv-run=x", "--requirements", "r"], ["-h"], ["--"]])
+def test_unbekannter_aufruf_geht_an_argparse(argv):
+    g = runpy.run_path(str(HERE / "hooks/ty-gate"), run_name="geladen")
+    assert g["argumente"](argv) is None
