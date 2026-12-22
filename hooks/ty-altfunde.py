@@ -49,10 +49,9 @@ def offizielle_hooks():
 
 
 def lesen(pfad):
-    return {
-        datei: Counter(json.dumps(e, sort_keys=True) for e in eintraege)
-        for datei, eintraege in json.loads(Path(pfad).read_text(encoding="utf-8"))["files"].items()
-    }
+    """Die Funde einer Baseline als Zähler über (Datei, Eintrag)."""
+    dateien = json.loads(Path(pfad).read_text(encoding="utf-8"))["files"]
+    return Counter((datei, json.dumps(e, sort_keys=True)) for datei, eintraege in dateien.items() for e in eintraege)
 
 
 def pruefen(version, args, mit_kopf):
@@ -63,16 +62,17 @@ def pruefen(version, args, mit_kopf):
     optionen.add_argument("--directory", default=".")
     datei, konfig = ty_konfig(optionen.parse_known_args(args)[0].directory)
     check = ["uv", "run", "--quiet", *args, "--with", f"ty=={version}", "ty", "check"]
+    # --force-exclude hält src.include und src.exclude auch für genannte Dateien ein.
+    nur = [*check, "--force-exclude", "--"]
     if mit_kopf:
         im_projekt = [str(Path(d).relative_to(datei.parent)) for d in mit_kopf if Path(d).is_relative_to(datei.parent)]
-        # --force-exclude hält src.include und src.exclude auch für genannte Dateien ein.
-        return subprocess.run([*check, "--force-exclude", "--", *im_projekt], check=False).returncode if im_projekt else 0
+        return subprocess.call([*nur, *im_projekt]) if im_projekt else 0
     if not konfig.get("baseline"):
-        return 0 if os.environ.get("TY_GATE") == "baseline" else subprocess.run(check, check=False).returncode
+        return 0 if os.environ.get("TY_GATE") == "baseline" else subprocess.call(check)
     baseline = datei.parent / konfig["baseline"]
     ty = [*check, "--update-baseline"]
     if os.environ.get("TY_GATE") == "baseline":
-        return subprocess.run(ty, check=False).returncode
+        return subprocess.call(ty)
 
     try:
         alt = lesen(baseline)
@@ -87,19 +87,18 @@ def pruefen(version, args, mit_kopf):
     with tempfile.TemporaryDirectory() as tmp:
         frisch = Path(tmp) / "ty-baseline.json"
         # Funde im Code enden hier mit 0; ein Syntaxfehler oder eine kaputte Konfiguration nicht.
-        lauf = subprocess.run([*ty, "--baseline", str(frisch)], check=False)
-        if lauf.returncode:
-            return lauf.returncode
+        if rot := subprocess.call([*ty, "--baseline", str(frisch)]):
+            return rot
         neu = lesen(frisch)
     # ty entscheidet selbst, ob ein neuer Fund rot ist: eine Warnung ist es nur mit error-on-warning.
-    if any(neu[d] - alt.get(d, Counter()) for d in neu) and (rot := subprocess.run(check, check=False).returncode):
+    neue = sorted({datei for datei, _ in neu - alt})
+    if neue and (rot := subprocess.call([*nur, *neue])):
         return rot
-    weg = {datei: (alt[datei] - neu.get(datei, Counter())).total() for datei in sorted(alt)}
-    if not any(weg.values()):
+    weg = Counter(datei for datei, _ in (alt - neu).elements())
+    if not weg:
         return 0
-    for datei, zahl in weg.items():
-        if zahl:
-            print(f"  {datei}: {zahl} behoben", file=sys.stderr)
+    for datei, zahl in sorted(weg.items()):
+        print(f"  {datei}: {zahl} behoben", file=sys.stderr)
     print(
         "ty: Die Baseline hält Funde, die es nicht mehr gibt. Sie schrumpft mit TY_GATE=baseline pre-commit run"
         f" ty-altfunde --hook-stage pre-push --all-files; die geänderte {baseline} mitcommitten.",
