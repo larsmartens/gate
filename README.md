@@ -56,4 +56,32 @@ sind; jeder andere Lauf geht auf `ubuntu-latest` und zählt zu den Actions-Minut
 Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zulassen`): Wer Schreibrecht hat, kann
 auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
 
-Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q test_pflichtcheck.py`.
+Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q test_pflichtcheck.py test_ty_hook.py`.
+
+## Hooks
+
+`.pre-commit-hooks.yaml` stellt gemeinsame pre-commit-Hooks bereit. Ein Repo bindet sie per `rev` (Commit-SHA dieses
+Repos) gepinnt ein, statt eine Kopie zu pflegen; pre-commit holt dieses Repo dafür ohne Anmeldung, auch im Prüfbefehl
+des gate, der ohne Token läuft.
+
+```yaml
+default_install_hook_types: [pre-push]
+repos:
+  - repo: https://github.com/larsmartens/gate
+    rev: <sha>
+    hooks:
+      - id: ty
+        args: ['--uv-run=--frozen']      # uv-Projekt; ohne args nur ty, mit [--requirements, datei] feste Pakete
+      - id: no-mypy-ignore
+```
+
+- `ty` (`hooks/ty-gate`): ty über das ganze Projekt gegen die Baseline aus dessen ty-Konfiguration. Rot sind neue
+  Funde, Baseline-Einträge zu Funden, die es nicht mehr gibt, ein Syntaxfehler, eine unbekannte Regel und eine kaputte
+  Konfiguration. Python-Skripte ohne Endung (erste Zeile `#!...python`) prüft er mit. Er läuft auch bei einem Push,
+  der nur ein Modul löscht, und überspringt einen Push, der keine Python-Datei und keine Konfiguration ändert.
+  Die Baseline schreibt `TY_GATE=baseline pre-commit run ty --hook-stage pre-push --all-files` neu.
+  Optionen: `--project DIR` (ty-Projekt in einem Unterordner), `--include PFAD` (weiterer Ordner außerhalb davon,
+  relativ zum Projekt; ty nimmt dessen Funde nicht in die Baseline auf, jeder ist rot), `--uv-run=ARGS` (Drittpakete aus dem uv-Projekt),
+  `--requirements DATEI` (festgeschriebene Pakete in eigener, zwischengespeicherter Umgebung), `--ty-version`
+  (Vorgabe im Skript; `projekt` nimmt das ty des uv-Projekts), `--python VER`.
+- `no-mypy-ignore`: ty 1.5.0 wertet `# type: ignore[code]` nicht aus und meldet es nicht als überflüssig.
