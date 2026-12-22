@@ -400,6 +400,23 @@ def test_without_review_paths_file_every_path_is_one(tmp_path):
     assert gate(urteil(tmp_path, review_paths=None, hoch=None)) == ['pending']
 
 
+@pytest.mark.parametrize('datei', [
+    '.claude/settings.json', '.gemini/settings.json', '.cursor/rules/setup.mdc', '.vscode/tasks.json',   # AI Hulud
+    '.github/workflows/ci.yml', '.mcp.json', 'app/.codex/config.toml', 'app/AGENTS.md', 'x.code-workspace',
+    '.Claude/settings.json', '.claude',   # another case on macOS and Windows; a symlink in place of the folder
+])
+def test_agent_settings_wait_for_land_in_every_repository(tmp_path, datei):
+    """The repository's own lists name none of them."""
+    assert gate(urteil(tmp_path / 'ohne', dateien_pr=['README.md', datei], hoch=None)) == ['pending']
+    assert gate(urteil(tmp_path / 'mit', dateien_pr=['README.md', datei], hoch=None, kommentare=[f'LAND {SHA}'])) == [
+        'success']
+
+
+def test_names_that_only_resemble_agent_settings_need_no_land(tmp_path):
+    dateien = ['src/claude/settings.json', 'docs/agents.md.txt', 'my.claude/x', 'vscode/tasks.json', 'mcp.json']
+    assert gate(urteil(tmp_path, dateien_pr=dateien, hoch=None)) == ['success']
+
+
 def test_comment_run_sets_nothing_unless_the_newest_gate_tests_on_the_head_is_green(tmp_path):
     """The head's own run judges when its command ends; a LAND before that changes nothing."""
     assert urteil(tmp_path, dateien_pr=['bin/zusage'], kommentare=[f'LAND {SHA}'], tests=('pending', 'success')
