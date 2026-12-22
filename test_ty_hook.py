@@ -1,0 +1,252 @@
+"""Der gemeinsame ty-Hook, wie ihn ein Repo trifft: pre-commit führt ihn aus diesem Repo vor dem Push und im gate aus.
+
+Jeder Fall baut ein kleines Repo mit ty-Baseline und ruft pre-commit wie der globale pre-push-Hook (Bereich des Pushs)
+oder wie das gate (PREPUSH: --all-files) auf.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+PRE_COMMIT = ["uvx", "--quiet", "pre-commit@4.7.0"]
+pytestmark = pytest.mark.skipif(not shutil.which("uvx"), reason="uv fehlt")
+
+
+def sh(*args, cwd, check=True, env=None):
+    r = subprocess.run(args, check=False, cwd=cwd, capture_output=True, text=True, env=env)
+    if check and r.returncode:
+        raise AssertionError(f"{args} rc={r.returncode}\n{r.stdout}\n{r.stderr}")
+    return r
+
+
+def commit(repo, nachricht):
+    sh("git", "add", "-A", cwd=repo)
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", nachricht, cwd=repo)
+    return sh("git", "rev-parse", "HEAD", cwd=repo).stdout.strip()
+
+
+@pytest.fixture(scope="module")
+def hook_repo(tmp_path_factory):
+    """Dieser Stand des Hook-Repos als Commit, wie pre-commit ihn per rev holt."""
+    ziel = tmp_path_factory.mktemp("hook")
+    for name in (".pre-commit-hooks.yaml", "hooks/ty-gate"):
+        (ziel / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(HERE / name, ziel / name)
+    sh("git", "init", "-q", cwd=ziel)
+    # ein pre-commit-Cache für alle Fälle: er holt den Hook einmal, wie auf einem Rechner mit warmem Cache
+    os.environ["PRE_COMMIT_HOME"] = str(tmp_path_factory.mktemp("pre-commit-home"))
+    return ziel, commit(ziel, "hook")
+
+
+@pytest.fixture
+def repo(tmp_path, hook_repo):
+    """Ein Repo mit einem Altfund in der Baseline, einem importierten Modul und einem Skript ohne Endung."""
+    quelle, rev = hook_repo
+    r = tmp_path / "repo"
+    r.mkdir()
+    (r / ".pre-commit-config.yaml").write_text(
+        f"default_install_hook_types: [pre-push]\nrepos:\n  - repo: {quelle}\n    rev: {rev}\n"
+        "    hooks:\n      - id: ty\n      - id: no-mypy-ignore\n"
+    )
+    (r / "ty.toml").write_text('baseline = ".github/ty-baseline.json"\n\n[rules]\nunused-ignore-comment = "error"\n')
+    (r / "hilfe.py").write_text("def zahl() -> int:\n    return 1\n")
+    (r / "haupt.py").write_text("from hilfe import zahl\n\nwert: int = zahl()\n")
+    (r / "alt.py").write_text('x: int = "alt"\n')
+    (r / "bin").mkdir()
+    (r / "bin" / "werkzeug").write_text("#!/usr/bin/env python3\nprint('ok')\n")
+    (r / "README.md").write_text("Text\n")
+    sh("git", "init", "-q", cwd=r)
+    sh(sys.executable, str(quelle / "hooks/ty-gate"), "--baseline", cwd=r)
+    assert "alt.py" in json.loads((r / ".github/ty-baseline.json").read_text())["files"]
+    commit(r, "start")
+    return r
+
+
+def push(repo):
+    """Der Hook wie vor dem Push: pre-commit mit dem Bereich vom letzten Push bis HEAD."""
+    von = sh("git", "rev-parse", "HEAD~1", cwd=repo).stdout.strip()
+    return sh(
+        *PRE_COMMIT,
+        "run",
+        "--verbose",
+        "--hook-stage",
+        "pre-push",
+        "--from-ref",
+        von,
+        "--to-ref",
+        "HEAD",
+        cwd=repo,
+        check=False,
+    )
+
+
+def gate(repo):
+    """Der Hook wie im gate: PREPUSH über alle Dateien."""
+    return sh(*PRE_COMMIT, "run", "--hook-stage", "pre-push", "--all-files", cwd=repo, check=False)
+
+
+def test_unveraendert_gruen(repo):
+    r = gate(repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_push_ohne_python_ueberspringt_ty(repo):
+    (repo / "README.md").write_text("Anderer Text\n")
+    commit(repo, "nur Text")
+    r = push(repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "der Push ändert keine Python-Datei" in r.stdout
+
+
+def test_push_der_nur_ein_importiertes_modul_loescht_rot(repo):
+    (repo / "hilfe.py").unlink()
+    commit(repo, "löscht hilfe.py")
+    r = push(repo)
+    assert r.returncode == 1, r.stdout
+    assert "import-not-found" in r.stdout, r.stdout
+
+
+def test_neuer_fund_rot_vor_dem_push_und_im_gate(repo):
+    (repo / "haupt.py").write_text("from hilfe import zahl\n\nwert: str = zahl()\n")
+    commit(repo, "neuer Fund")
+    for r in (push(repo), gate(repo)):
+        assert r.returncode == 1
+        assert "invalid-assignment" in r.stdout
+
+
+def test_behobener_altfund_ohne_geschrumpfte_baseline_rot(repo):
+    (repo / "alt.py").write_text('x: str = "alt"\n')
+    commit(repo, "behebt den Altfund")
+    r = gate(repo)
+    assert r.returncode == 1
+    assert "Funde, die es nicht mehr gibt" in r.stdout and "alt.py: 1 behoben" in r.stdout
+    # die geschrumpfte Baseline mitcommittet ist grün
+    sh(
+        *PRE_COMMIT,
+        "run",
+        "ty",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+        env={**os.environ, "TY_GATE": "baseline"},
+    )
+    assert "alt.py" not in json.loads((repo / ".github/ty-baseline.json").read_text())["files"]
+    commit(repo, "Baseline geschrumpft")
+    assert gate(repo).returncode == 0
+
+
+def test_syntaxfehler_rot(repo):
+    (repo / "haupt.py").write_text("def kaputt(:\n")
+    commit(repo, "Syntaxfehler")
+    r = push(repo)
+    assert r.returncode == 1
+    assert "invalid-syntax" in r.stdout
+
+
+def test_kaputte_ty_toml_rot(repo):
+    (repo / "ty.toml").write_text('baseline = ".github/ty-baseline.json"\n[rules\n')
+    commit(repo, "kaputte ty.toml")
+    r = push(repo)
+    assert r.returncode == 1 and "exit code: 2" in r.stdout, r.stdout + r.stderr
+
+
+def test_unbekannte_regel_rot(repo):
+    (repo / "ty.toml").write_text('baseline = ".github/ty-baseline.json"\n[rules]\ngibt-es-nicht = "error"\n')
+    commit(repo, "unbekannte Regel")
+    assert push(repo).returncode != 0
+
+
+def test_fund_in_skript_ohne_endung_rot(repo):
+    (repo / "bin" / "werkzeug").write_text("#!/usr/bin/env python3\nzahl: int = 'eins'\n")
+    commit(repo, "Fund im Skript")
+    r = push(repo)
+    assert r.returncode == 1
+    assert "bin/werkzeug" in r.stdout
+
+
+def test_ueberfluessige_ausnahme_rot(repo):
+    (repo / "hilfe.py").write_text("def zahl() -> int:\n    return 1  # ty: ignore[invalid-return-type]\n")
+    commit(repo, "überflüssige Ausnahme")
+    r = push(repo)
+    assert r.returncode == 1
+    assert "unused-ignore-comment" in r.stdout
+
+
+def test_fehlende_baseline_rot(repo):
+    (repo / ".github/ty-baseline.json").unlink()
+    commit(repo, "Baseline weg")
+    r = push(repo)
+    assert r.returncode == 1
+    assert "fehlt oder ist keine ty-Baseline" in r.stdout
+
+
+def test_mypy_ausnahme_rot(repo):
+    (repo / "haupt.py").write_text("from hilfe import zahl\n\nwert: int = zahl()  # type: ignore[assignment]\n")
+    commit(repo, "mypy-Ausnahme")
+    r = push(repo)
+    assert r.returncode == 1
+    assert "no-mypy-ignore" in r.stdout or "type: ignore[code]" in r.stdout
+
+
+def test_requirements_umgebung_loest_drittpakete_auf(repo, tmp_path):
+    """--requirements: ty sieht die festgeschriebenen Pakete, ohne sie ist der Import rot."""
+    (repo / "netz.py").write_text("import six\n\nprint(six.PY3)\n")
+    commit(repo, "Drittpaket")
+    assert gate(repo).returncode == 1
+    (repo / "ty-requirements.txt").write_text("six==1.17.0\n")
+    config = (
+        (repo / ".pre-commit-config.yaml")
+        .read_text()
+        .replace("- id: ty\n", "- id: ty\n        args: [--requirements, ty-requirements.txt]\n")
+    )
+    (repo / ".pre-commit-config.yaml").write_text(config)
+    commit(repo, "festgeschrieben")
+    env = {**os.environ, "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    r = sh(*PRE_COMMIT, "run", "--hook-stage", "pre-push", "--all-files", cwd=repo, check=False, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_uv_projekt_im_unterordner(repo):
+    """--project und --uv-run: ty läuft im uv-Projekt eines Unterordners mit dessen Konfiguration und Baseline."""
+    app = repo / "app"
+    app.mkdir()
+    (app / "pyproject.toml").write_text(
+        '[project]\nname = "app"\nversion = "0"\nrequires-python = ">=3.12"\ndependencies = []\n\n'
+        '[tool.ty]\nbaseline = "ty-baseline.json"\n'
+    )
+    (app / "modul.py").write_text('x: int = "alt"\n')
+    sh("uv", "lock", "-q", cwd=app)
+    config = (
+        (repo / ".pre-commit-config.yaml")
+        .read_text()
+        .replace("- id: ty\n", "- id: ty\n        args: [--project, app, '--uv-run=--frozen']\n")
+    )
+    (repo / ".pre-commit-config.yaml").write_text(config)
+    sh("git", "add", "-A", cwd=repo)  # pre-commit verlangt eine gestagte Konfiguration
+    r = sh(
+        *PRE_COMMIT,
+        "run",
+        "ty",
+        "--hook-stage",
+        "pre-push",
+        "--all-files",
+        cwd=repo,
+        check=False,
+        env={**os.environ, "TY_GATE": "baseline"},
+    )
+    assert (app / "ty-baseline.json").exists(), r.stdout
+    assert "modul.py" in json.loads((app / "ty-baseline.json").read_text())["files"]
+    commit(repo, "uv-Projekt")
+    assert gate(repo).returncode == 0
+    (app / "modul.py").write_text('x: int = "alt"\ny: str = 1\n')
+    commit(repo, "neuer Fund")
+    r = push(repo)
+    assert r.returncode == 1 and "modul.py:2" in r.stdout, r.stdout
