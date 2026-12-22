@@ -63,7 +63,7 @@ sind; jeder andere Lauf geht auf `ubuntu-latest` und zählt zu den Actions-Minut
 Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zulassen`): Wer Schreibrecht hat, kann
 auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
 
-Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q test_pflichtcheck.py test_ty_hook.py`.
+Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q`.
 
 ## Hooks
 
@@ -106,16 +106,3 @@ Die Zusätze schließen das und melden behobene Altfunde:
   Version und Argumente nimmt er von jedem Hook `ty` im Repo. Die Baseline schreibt
   `TY_GATE=baseline pre-commit run ty-altfunde --hook-stage pre-push --all-files` neu.
 - `no-mypy-ignore`: ty 1.5.0 wertet `# type: ignore[code]` nicht aus und meldet es nicht als überflüssig.
-
-Der frühere gemeinsame Hook bleibt, bis das letzte Repo umgestellt ist (agenten-werkzeuge-84bn1.20):
-
-- `ty` (`hooks/ty-gate`): ty über das ganze Projekt gegen die Baseline aus dessen ty-Konfiguration. Rot sind neue
-  Funde, Baseline-Einträge zu Funden, die es nicht mehr gibt, ein Syntaxfehler, eine unbekannte Regel und eine kaputte
-  Konfiguration. Python-Skripte ohne Endung (erste Zeile `#!...python` oder `#!...uv run ... --script`) prüft er mit. Er läuft auch bei einem Push,
-  der nur ein Modul löscht. Vor dem Push überspringt er ty nur, wenn jede geänderte Datei (auch gelöschte, bei einer
-  Umbenennung alter und neuer Pfad) reine Doku ist (Markdown, Bilder) oder der Push nichts ändert.
-  Die Baseline schreibt `TY_GATE=baseline pre-commit run ty --hook-stage pre-push --all-files` neu.
-  Optionen: `--project DIR` (ty-Projekt in einem Unterordner), `--include PFAD` (weiterer Ordner außerhalb davon,
-  relativ zum Projekt; ty nimmt dessen Funde nicht in die Baseline auf, jeder ist rot), `--uv-run=ARGS` (Drittpakete aus dem uv-Projekt),
-  `--requirements DATEI` (festgeschriebene Pakete in eigener, zwischengespeicherter Umgebung), `--ty-version`
-  (Vorgabe im Skript; `projekt` nimmt das ty des uv-Projekts), `--python VER`.
