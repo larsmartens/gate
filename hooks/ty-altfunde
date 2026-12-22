@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Einstieg des Hooks ty-altfunde: vor dem Push (pre-commit nennt dann den Bereich) endet er, ohne uv und Python zu
+# starten; das spart je Push rund 0,2 s. Im Pflichtcheck und beim Schreiben der Baseline läuft hooks/ty-altfunde.py.
+if [[ -n ${PRE_COMMIT_FROM_REF:-} && ${TY_GATE:-} != baseline ]]; then
+  echo "ty-altfunde: läuft im Pflichtcheck, nicht vor dem Push"
+  exit 0
+fi
+exec uv run --quiet --script "$(dirname "$0")/ty-altfunde.py"

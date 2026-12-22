@@ -20,5 +20,5 @@ jobs:
     with:
       runner: 'ubuntu-latest'
       setup: "uv"
-      pruefbefehl: "uv run --no-project --with pytest --with pyyaml python -m pytest -q -p no:cacheprovider test_pflichtcheck.py test_ty_hook.py"
+      pruefbefehl: "uv run --no-project --with pytest --with pyyaml python -m pytest -q -p no:cacheprovider test_pflichtcheck.py test_ty_hook.py test_ty_zusatz.py"
       volllauf: ""

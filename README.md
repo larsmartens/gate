@@ -74,13 +74,32 @@ des gate, der ohne Token läuft.
 ```yaml
 default_install_hook_types: [pre-push]
 repos:
+  - repo: https://github.com/astral-sh/ty-pre-commit   # der offizielle Hook, seine Version ist die von ty
+    rev: v1.5.0
+    hooks:
+      - id: ty
+        args: [--frozen]                 # Argumente von `uv check`, etwa --all-extras; --directory DIR für einen Unterordner
   - repo: https://github.com/larsmartens/gate
     rev: <sha>
     hooks:
-      - id: ty
-        args: ['--uv-run=--frozen']      # uv-Projekt; ohne args nur ty, mit [--requirements, datei] feste Pakete
+      - id: ty-skripte                   # args: [--directory, DIR] wie am Hook ty
+      - id: ty-altfunde
       - id: no-mypy-ignore
 ```
+
+Der offizielle Hook prüft das ganze Projekt gegen die Baseline aus der ty-Konfiguration, auch bei einem Push, der nur ein
+Modul löscht oder nur Doku ändert. Drittpakete löst er nur aus der `pyproject.toml` im geprüften Ordner auf; liegt sie
+woanders (`--project`), prüft er nur jenen Ordner und bleibt für den Rest grün. Die Zusätze schließen zwei Lücken:
+
+- `ty-skripte` (`hooks/ty-skripte`): rot, wenn ein Python-Skript ohne Endung (erste Zeile `#!...python` oder
+  `#!...uv run ... --script`) in `src.include` der ty-Konfiguration fehlt; ty prüft es nur, wenn es dort einzeln steht. Für den
+  übrigen Baum steht dort `"/"`, denn `"."` trifft in ty 1.5.0 nichts und ist ebenfalls rot.
+- `ty-altfunde` (`hooks/ty-altfunde.py`): rot, wenn die Baseline Funde hält, die es nicht mehr gibt. Er braucht einen zweiten
+  ty-Lauf und läuft darum nur im Pflichtcheck (`--all-files`), nicht vor dem Push. Version und Argumente nimmt er vom Hook
+  `ty`. Die Baseline schreibt `TY_GATE=baseline pre-commit run ty-altfunde --hook-stage pre-push --all-files` neu.
+- `no-mypy-ignore`: ty 1.5.0 wertet `# type: ignore[code]` nicht aus und meldet es nicht als überflüssig.
+
+Der frühere gemeinsame Hook bleibt, bis das letzte Repo umgestellt ist (agenten-werkzeuge-84bn1.20):
 
 - `ty` (`hooks/ty-gate`): ty über das ganze Projekt gegen die Baseline aus dessen ty-Konfiguration. Rot sind neue
   Funde, Baseline-Einträge zu Funden, die es nicht mehr gibt, ein Syntaxfehler, eine unbekannte Regel und eine kaputte
@@ -92,4 +111,3 @@ repos:
   relativ zum Projekt; ty nimmt dessen Funde nicht in die Baseline auf, jeder ist rot), `--uv-run=ARGS` (Drittpakete aus dem uv-Projekt),
   `--requirements DATEI` (festgeschriebene Pakete in eigener, zwischengespeicherter Umgebung), `--ty-version`
   (Vorgabe im Skript; `projekt` nimmt das ty des uv-Projekts), `--python VER`.
-- `no-mypy-ignore`: ty 1.5.0 wertet `# type: ignore[code]` nicht aus und meldet es nicht als überflüssig.
