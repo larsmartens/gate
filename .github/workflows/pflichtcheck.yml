@@ -6,8 +6,9 @@
 # pull_request_target: set gate pending, test the merge of the PR head onto its base with the repository's command
 # (BASE = HEAD^1, the base), record the result as status gate-tests on the head and judge: gate=success when the
 # command is green and either no path from the default branch's .github/review-paths (glob) or .agents/review-stufen.toml
-# (list hoch, Python regex) is touched (old and new name of a rename count; 300 or more changed files count as a
-# review path), or a PR comment's first line, from an account with write access, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil).
+# (list hoch, Python regex) nor a file of the fixed list AGENTEN (settings an agent, editor or GitHub acts on, in every
+# repository) is touched (old and new name of a rename count; 300 or more changed files count as a review path), or a
+# PR comment's first line, from an account with write access, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil).
 # issue_comment: no tests; the same judgment when gate-tests on the current head is green.
 # schedule, workflow_dispatch: the repository's full run (input volllauf) on the default branch; a red run fails the
 # workflow, which the harness reports as a red base branch.
@@ -220,6 +221,7 @@ jobs:
           PRUEF: ${{ steps.pruef.outcome }}
           MERGE: ${{ steps.merge.outcome }}
           TESTBASIS: ${{ steps.merge.outputs.basis }}
+          AGENTEN: '(^|/)(\.(codex|gemini|cursor|vscode|opencode|devcontainer|github)(/|$)|\.claude(/(settings[^/]*\.json$|(hooks|agents|commands)(/|$))|$)|\.agents$|(\.mcp|\.devcontainer|opencode)\.jsonc?$|\.cursorrules$|[^/]*\.code-workspace$)'
         run: |
           set -euo pipefail
           setze() { gh api -X POST "repos/$R/statuses/$SHA" -f state="$1" -f context="$2" -f description="${3:0:140}" >/dev/null; echo "$2=$1: $3 ($SHA)"; }
@@ -318,6 +320,12 @@ jobs:
             done <<EOF
           $MUSTER
           EOF
+            # Files an agent, an editor or GitHub obeys as soon as the repository is opened or pushed are a review path
+            # in every repository, whatever its own lists say (worm AI Hulud: SessionStart hook in .claude and .gemini,
+            # Cursor rule, VS Code task, workflow step; agenten-werkzeuge-ipkrr). Any case, because macOS and Windows
+            # open .Claude as .claude; the bare folder name too, because it can be a symlink to another folder. Skills and
+            # AGENTS.md stay with the repository's own lists: they change often and start nothing by themselves.
+            [ -n "$TREFFER" ] || TREFFER=$(grep -m1 -iE "$AGENTEN" <<<"$FILES" || [ $? = 1 ])
           fi
           # Regex review paths (list hoch in .agents/review-stufen.toml; a glob in review-paths cannot express them):
           # only a missing list (HTTP 404) means none; any other failure stops the run, the next event retries.
