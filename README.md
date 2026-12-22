@@ -22,6 +22,13 @@ Urteil: `gate` ist grün, wenn der Prüfbefehl grün ist und der PR keinen Prüf
 (`.github/review-paths` als Glob, Liste `hoch` in `.agents/review-stufen.toml` als Regex, beides aus dem
 Standardzweig) oder ein Konto mit Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in der ersten Kommentarzeile freigibt.
 
+In jedem Repo sind außerdem Prüfpfad, unabhängig von seinen Listen: Dateien, die ein Agent, ein Editor oder GitHub
+schon beim Öffnen oder Pushen ausführt oder befolgt, etwa `.claude/settings.json`, `.gemini/`, `.cursor/`,
+`.vscode/`, `.mcp.json` und `.github/`. Maßgeblich ist die Liste `AGENTEN` im Schritt Urteil. Über solche Dateien
+verbreitet sich der Wurm AI Hulud. Skills, `AGENTS.md` und `CLAUDE.md` starten nichts von selbst und ändern sich oft;
+sie bleiben Sache der Listen des Repos. Grenze: Wer ein Token mit Schreibrecht hat, kann auch `LAND` kommentieren;
+das Gate macht eine solche Änderung sichtbar, es beweist nicht, wer sie freigab.
+
 Nach einem Rebase gilt das letzte LAND desselben PRs weiter, wenn Git den freigegebenen Stand
 konfliktfrei auf die neue gemeinsame Basis übertragen kann und der gesamte Dateibaum genau dem neuen
 Kopf entspricht. Bei unveränderter gemeinsamer Basis darf seit dem letzten LAND ausschließlich
