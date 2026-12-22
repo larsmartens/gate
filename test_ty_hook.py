@@ -261,10 +261,10 @@ def test_mypy_ausnahme_rot(repo):
 
 def test_requirements_umgebung_loest_drittpakete_auf(repo, tmp_path):
     """--requirements: ty sieht die festgeschriebenen Pakete, ohne sie ist der Import rot."""
-    (repo / "netz.py").write_text("import six\n\nprint(six.PY3)\n")
+    (repo / "netz.py").write_text('import inflection\n\nprint(inflection.camelize("a_b"))\n')
     commit(repo, "Drittpaket")
     assert gate(repo).returncode == 1
-    (repo / "ty-requirements.txt").write_text("six==1.17.0\n")
+    (repo / "ty-requirements.txt").write_text("inflection==0.5.1\n")
     config = (
         (repo / ".pre-commit-config.yaml")
         .read_text()
