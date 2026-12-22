@@ -18,8 +18,11 @@ Umgebung, aus der ty Drittpakete auflöst:
 Warum so (Doku ty 1.5.0 und astral-sh/ty-pre-commit, 22.12.2026):
 - Das ganze Projekt, nicht die geänderten Dateien: eine geänderte Signatur macht ihre Aufrufer in anderen Dateien rot.
 - Auch bei einem Push, der nur ein noch importiertes Modul löscht (always_run): pre-commit gibt gelöschte Dateien
-  nicht an einen Typfilter weiter. Ein Push, der keine Python-Datei und keine Konfiguration ändert, kann das Ergebnis
-  nicht ändern; ihn überspringt der Hook über PRE_COMMIT_FROM_REF/TO_REF statt einen Lauf zu starten.
+  nicht an einen Typfilter weiter.
+- Vor dem Push überspringt der Hook ty nur, wenn jede Datei, die der Push ändert, anlegt, löscht oder umbenennt (alter
+  und neuer Pfad), reine Doku ist (DOKU: Markdown, Bilder), oder der Push keine Datei ändert; jeder andere Push prüft
+  wie das gate (Lars 22.12.2026: "Nur reine Doku überspringen"). Eine Liste der Dateien, die ty beeinflussen, wäre nie
+  vollständig: ty liest .gitignore und .ignore, und ein Pfad kann von Python zu Shell wechseln.
 - Ein Lauf schreibt eine frische Baseline und vergleicht sie mit der eingecheckten: neue Funde sind rot, und Funde, die
   es nicht mehr gibt, auch. Ein solcher verwaister Eintrag wäre eine überflüssige Ausnahme und ließe einen späteren
   Fund derselben Regel in derselben Spalte der Datei durch; ty selbst meldet ihn nicht.
@@ -48,8 +51,8 @@ HINWEIS = (
     "ty: Befund beheben oder bewusst mit # ty: ignore[<regel>] markieren; eine überflüssige Ausnahme entfernen."
     " Ein Altfund in eingerücktem, umbenanntem oder verschobenem Code zählt als neu."
 )
-# Dateien, deren Änderung das Ergebnis von ty ändern kann, außer Python-Dateien und Skripten
-KONFIGURATION = {"ty.toml", "pyproject.toml", "uv.lock", ".pre-commit-config.yaml"}
+# Endungen reiner Doku: ty liest diese Dateien nie, ein Push nur mit ihnen kann sein Ergebnis nicht ändern
+DOKU = (".md", ".markdown", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
 
 
 # git setzt für einen Hook GIT_DIR, aus einer Arbeitskopie von `git worktree` ohne GIT_WORK_TREE; ein git-Aufruf im
@@ -61,15 +64,12 @@ def git(*args, cwd=None):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True, env=GIT_UMGEBUNG).stdout
 
 
-def ist_python_skript(pfad, erste_zeile=None):
+def ist_python_skript(pfad):
     """Ein Python-Skript ohne Endung, an seiner ersten Zeile erkannt."""
-    if "." in os.path.basename(pfad):
+    if "." in os.path.basename(pfad) or os.path.islink(pfad) or not os.path.isfile(pfad):
         return False
-    if erste_zeile is None:
-        if os.path.islink(pfad) or not os.path.isfile(pfad):
-            return False
-        with open(pfad, "rb") as f:
-            erste_zeile = f.readline()
+    with open(pfad, "rb") as f:
+        erste_zeile = f.readline()
     if not erste_zeile.startswith(b"#!"):
         return False
     return b"python" in erste_zeile or (b"uv run" in erste_zeile and b"--script" in erste_zeile)
@@ -101,29 +101,13 @@ def baseline_pfad(projekt):
     return None
 
 
-def relevant(von, bis, requirements):
-    """Ob der Push von..bis etwas ändert, das das Ergebnis von ty ändern kann; im Zweifel ja."""
+def nur_doku(von, bis):
+    """Ob der Push von..bis nur reine Doku ändert (oder nichts); im Zweifel nein."""
     try:
         geaendert = git("diff", "--name-only", "--no-renames", "-z", von, bis).decode().split("\0")
     except subprocess.CalledProcessError:
-        return True
-    namen = KONFIGURATION | ({os.path.basename(requirements)} if requirements else set())
-    for datei in filter(None, geaendert):
-        name = os.path.basename(datei)
-        if datei.endswith((".py", ".pyi")) or name in namen or name.endswith("ty-baseline.json"):
-            return True
-        if "." in name:
-            continue
-        if os.path.exists(datei):
-            if ist_python_skript(datei):
-                return True
-            continue
-        try:  # gelöschtes Skript: seine erste Zeile vor dem Push
-            if ist_python_skript(datei, git("show", f"{von}:{datei}")[:200].split(b"\n")[0]):
-                return True
-        except subprocess.CalledProcessError:
-            return True
-    return False
+        return False
+    return all(datei.lower().endswith(DOKU) for datei in geaendert if datei)
 
 
 def umgebung_aus_requirements(datei, python):
@@ -220,8 +204,8 @@ def main():
         return rc
 
     von, bis = os.environ.get("PRE_COMMIT_FROM_REF"), os.environ.get("PRE_COMMIT_TO_REF")
-    if von and bis and not args.baseline and not relevant(von, bis, args.requirements):
-        print("ty: der Push ändert keine Python-Datei")
+    if von and bis and not args.baseline and nur_doku(von, bis):
+        print("ty: der Push ändert nur Doku")
         return 0
 
     ziele = [".", *args.include]

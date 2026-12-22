@@ -77,8 +77,9 @@ repos:
 
 - `ty` (`hooks/ty-gate`): ty über das ganze Projekt gegen die Baseline aus dessen ty-Konfiguration. Rot sind neue
   Funde, Baseline-Einträge zu Funden, die es nicht mehr gibt, ein Syntaxfehler, eine unbekannte Regel und eine kaputte
-  Konfiguration. Python-Skripte ohne Endung (erste Zeile `#!...python`) prüft er mit. Er läuft auch bei einem Push,
-  der nur ein Modul löscht, und überspringt einen Push, der keine Python-Datei und keine Konfiguration ändert.
+  Konfiguration. Python-Skripte ohne Endung (erste Zeile `#!...python` oder `#!...uv run ... --script`) prüft er mit. Er läuft auch bei einem Push,
+  der nur ein Modul löscht. Vor dem Push überspringt er ty nur, wenn jede geänderte Datei (auch gelöschte, bei einer
+  Umbenennung alter und neuer Pfad) reine Doku ist (Markdown, Bilder) oder der Push nichts ändert.
   Die Baseline schreibt `TY_GATE=baseline pre-commit run ty --hook-stage pre-push --all-files` neu.
   Optionen: `--project DIR` (ty-Projekt in einem Unterordner), `--include PFAD` (weiterer Ordner außerhalb davon,
   relativ zum Projekt; ty nimmt dessen Funde nicht in die Baseline auf, jeder ist rot), `--uv-run=ARGS` (Drittpakete aus dem uv-Projekt),
