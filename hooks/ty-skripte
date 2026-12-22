@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Zusatz neben dem offiziellen Hook astral-sh/ty-pre-commit: steht jedes Python-Skript ohne Endung in der ty-Konfig?
+
+ty findet Dateien an ihrer Endung. Ein Skript ohne Endung prüft es nur, wenn src.include es einzeln nennt; ein Muster
+wie bin/* oder der Ordner reicht nicht (ty 1.5.0). Dieser Hook ist rot, wenn ein eingechecktes Skript dort fehlt.
+
+  hooks/ty-skripte [--directory DIR]    DIR: Ordner des ty-Projekts, wie --directory am Hook ty
+
+Rot ist auch "." in src.include: ty 1.5.0 trifft damit nichts, das übrige Projekt fiele ohne Meldung aus der Prüfung.
+Für den ganzen Baum steht dort "/".
+"""
+
+import os
+import subprocess
+import sys
+import tomllib
+
+# git setzt für einen Hook GIT_DIR, aus einer Arbeitskopie von `git worktree` ohne GIT_WORK_TREE; ein git-Aufruf im
+# Projekt-Unterordner nähme dann diesen als Wurzel des Repos.
+GIT_UMGEBUNG = {k: v for k, v in os.environ.items() if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX"}}
+
+
+def ist_python_skript(pfad):
+    """Ein Python-Skript ohne Endung, an seiner ersten Zeile erkannt."""
+    if "." in os.path.basename(pfad) or os.path.islink(pfad) or not os.path.isfile(pfad):
+        return False
+    with open(pfad, "rb") as f:
+        erste_zeile = f.readline()
+    if not erste_zeile.startswith(b"#!"):
+        return False
+    return b"python" in erste_zeile or (b"uv run" in erste_zeile and b"--script" in erste_zeile)
+
+
+def ty_src(projekt):
+    """Datei und Abschnitt src der ty-Konfiguration: ty.toml geht [tool.ty] in pyproject.toml vor, wie bei ty."""
+    for name, schluessel in (("ty.toml", ()), ("pyproject.toml", ("tool", "ty"))):
+        datei = os.path.join(projekt, name)
+        if not os.path.isfile(datei):
+            continue
+        with open(datei, "rb") as f:
+            daten = tomllib.load(f)
+        for teil in schluessel:
+            daten = daten.get(teil, {})
+        if name == "ty.toml" or daten:
+            return name, daten.get("src", {})
+    return "ty.toml", {}
+
+
+def pfad(eintrag):
+    return eintrag.removeprefix("./").strip("/")
+
+
+def main(argv):
+    if argv and (len(argv) != 2 or argv[0] != "--directory"):
+        print("Aufruf: ty-skripte [--directory DIR]", file=sys.stderr)
+        return 2
+    projekt = argv[1] if argv else "."
+    try:
+        name, src = ty_src(projekt)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as fehler:
+        print(f"ty: die ty-Konfiguration ist nicht lesbar: {fehler}", file=sys.stderr)
+        return 1
+    include = src.get("include", [])
+    abschnitt = "[src]" if name == "ty.toml" else "[tool.ty.src]"
+    ort = os.path.normpath(os.path.join(projekt, name))
+    if "." in include:
+        print(
+            f'ty: "." in {abschnitt} include ({ort}) trifft nichts; für den ganzen Baum "/" schreiben', file=sys.stderr
+        )
+        return 1
+
+    genannt = {pfad(e) for e in include}
+    ausgenommen = [pfad(e) for e in src.get("exclude", [])]
+    dateien = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=projekt, capture_output=True, check=True, env=GIT_UMGEBUNG
+    ).stdout
+    fehlt = [
+        d
+        for d in sorted(os.fsdecode(dateien).split("\0"))
+        if d
+        and d not in genannt
+        and not any(d == a or d.startswith(a + "/") for a in ausgenommen)
+        and ist_python_skript(os.path.join(projekt, d))
+    ]
+    if not fehlt:
+        return 0
+    print(
+        f"ty prüft diese Python-Skripte ohne Endung nicht; in {ort} unter {abschnitt} include eintragen:",
+        file=sys.stderr,
+    )
+    if not include:
+        print('    "/",  # der übrige Baum; ohne diese Zeile prüfte ty nur noch die Skripte', file=sys.stderr)
+    for d in fehlt:
+        print(f'    "{d}",', file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -10,6 +10,27 @@
   require_serial: true
   stages: [pre-push, manual]
   minimum_pre_commit_version: "3.2.0"
+# Zusätze neben dem offiziellen Hook astral-sh/ty-pre-commit (Lars 22.12.2026: "Offiziell plus Zusätze"); der Hook ty
+# oben bleibt, bis das letzte Repo umgestellt ist (agenten-werkzeuge-84bn1.20).
+- id: ty-skripte
+  name: ty prüft auch jedes Python-Skript ohne Endung
+  description: Rot, wenn ein Python-Skript ohne Endung in src.include der ty-Konfiguration fehlt, siehe hooks/ty-skripte.
+  entry: hooks/ty-skripte
+  language: script
+  always_run: true
+  pass_filenames: false
+  stages: [pre-push, manual]
+  minimum_pre_commit_version: "3.2.0"
+- id: ty-altfunde
+  name: die ty-Baseline hält keine behobenen Funde (nur im Pflichtcheck)
+  description: Rot, wenn die Baseline Einträge zu Funden hält, die es nicht mehr gibt, siehe hooks/ty-altfunde.
+  entry: hooks/ty-altfunde
+  language: script
+  always_run: true
+  pass_filenames: false
+  require_serial: true
+  stages: [pre-push, manual]
+  minimum_pre_commit_version: "3.2.0"
 - id: no-mypy-ignore
   name: 'kein "# type: ignore[code]" (ty wertet es nicht aus; "# ty: ignore[regel]" schreiben)'
   description: 'ty 1.5.0 unterdrückt mit "# type: ignore[code]" nichts und meldet es auch nicht als überflüssig.'
