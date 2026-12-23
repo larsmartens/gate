@@ -308,6 +308,8 @@ def test_what_an_event_starts(tmp_path, ereignis, schritte, status):
     (dict(), 'cancelled', False, False),                              # a new head took over
     (dict(), 'skipped', False, False),
     (dict(event='schedule'), 'failure', False, False),                # a full run has no status to set
+    (dict(versuch='2'), 'failure', False, True),
+    (dict(versuch='2', ausloeser=ANDERER), 'failure', False, False),  # re-run by another account
 ])
 def test_a_job_whose_runner_died_runs_once_more(tmp_path, ereignis, ergebnis, letzter_schritt, startet):
     ctx, zweiter = kontext(**ereignis), JOBS['zweiter_versuch']
@@ -318,7 +320,10 @@ def test_a_job_whose_runner_died_runs_once_more(tmp_path, ereignis, ergebnis, le
         ausgaben = {k: ausdruck(v, ctx) for k, v in JOB['outputs'].items()}
     ctx['needs'] = {zweiter['needs']: {'result': ergebnis, 'outputs': ausgaben}}
     assert _wahr(ausdruck(zweiter['if'], ctx)) == startet
-    assert all(zweiter.get(k) == JOB[k] for k in JOB.keys() - {'if', 'outputs'})
+    assert all(zweiter.get(k) == JOB[k] for k in JOB.keys() - {'if', 'outputs', 'concurrency'})
+    assert zweiter['concurrency'] == {'group': JOB['concurrency']['group'], 'cancel-in-progress': False}
+    # GitHub reports the loss after ten minutes; the time limit plus five minutes would end the job as cancelled before.
+    assert not startet or ausdruck(JOB['timeout-minutes'], ctx) + 5 > 11
 
 
 @pytest.mark.parametrize('ereignis,runner', [

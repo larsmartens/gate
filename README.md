@@ -6,8 +6,8 @@ Der Pflichtcheck `gate` aller Repos von larsmartens als ein wiederverwendbarer W
 
 `setup` nennt die Werkzeuge vor dem Prüfbefehl: uv, node, bun, pnpm, rust, mit Version als node@26, bun@1.4.5, pnpm@12.26.0 oder rust@1.92 (`rust` allein: stable über rustup). `pnpm` ohne Version nimmt die Version aus `packageManager` der package.json und entfällt, wo sie kein pnpm nennt.
 
-Ein Lauf ist ein Job. Verliert dessen Runner die Verbindung, endet er rot ohne Urteil; dann läuft derselbe Job einmal neu
-auf einem anderen Runner (`zweiter_versuch`), ein Volllauf nicht:
+Ein Lauf ist ein Job. Verliert ein eigener Runner die Verbindung, endet der Job rot ohne Urteil; dann läuft er einmal neu
+auf einem anderen Runner (`zweiter_versuch`). Das gilt nicht für einen Volllauf und nicht für Runner von GitHub:
 
 | Ereignis | Was passiert |
 | --- | --- |

@@ -1,4 +1,4 @@
-# Probe only, removed before the merge: job pruefung kills its runner, zweiter_versuch must run the same steps.
+# Probe only, removed before the merge: a failed job without its last output starts the second one with the same steps.
 name: probe-zweiter-versuch
 on:
   push:
@@ -14,40 +14,23 @@ jobs:
       pruefbefehl: echo Probe
   pruefung:
     runs-on: &runner ubuntu-latest
-    timeout-minutes: &zeitgrenze 30
+    concurrency:
+      group: &gruppe probe-${{ github.ref }}
+      cancel-in-progress: true
     outputs:
       zu_ende: ${{ steps.ende.outputs.zu_ende }}
     steps: &schritte
-      - name: Runner beenden
-        if: github.job == 'pruefung'
-        run: |
-          sudo pkill -9 -f Runner.Listener || true
-          sudo pkill -9 -f Runner.Worker || true
-          sleep 1500
+      - run: '[ "$GITHUB_JOB" = zweiter_versuch ]'
       - name: Runner bis zum Ende da
         id: ende
-        if: always()
+        if: always() && github.job == 'zweiter_versuch'
         run: echo zu_ende=ja >> "$GITHUB_OUTPUT"
   zweiter_versuch:
     needs: pruefung
     if: >-
       !cancelled() && needs.pruefung.result == 'failure' && needs.pruefung.outputs.zu_ende != 'ja'
     runs-on: *runner
-    timeout-minutes: *zeitgrenze
+    concurrency:
+      group: *gruppe
+      cancel-in-progress: false
     steps: *schritte
-  rot:
-    runs-on: ubuntu-latest
-    outputs:
-      zu_ende: ${{ steps.ende.outputs.zu_ende }}
-    steps:
-      - run: exit 1
-      - id: ende
-        if: always()
-        run: echo zu_ende=ja >> "$GITHUB_OUTPUT"
-  rot_ohne_zweiten_versuch:
-    needs: rot
-    if: >-
-      !cancelled() && needs.rot.result == 'failure' && needs.rot.outputs.zu_ende != 'ja'
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "darf nie laufen"
