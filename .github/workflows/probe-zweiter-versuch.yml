@@ -1,0 +1,53 @@
+# Probe only, removed before the merge: job pruefung kills its runner, zweiter_versuch must run the same steps.
+name: probe-zweiter-versuch
+on:
+  push:
+    branches: [gt-cfb997.164-runner-verloren]
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+jobs:
+  ganzer_workflow:
+    uses: ./.github/workflows/pflichtcheck.yml
+    with:
+      pruefbefehl: echo Probe
+  pruefung:
+    runs-on: &runner ubuntu-latest
+    timeout-minutes: &zeitgrenze 30
+    outputs:
+      zu_ende: ${{ steps.ende.outputs.zu_ende }}
+    steps: &schritte
+      - name: Runner beenden
+        if: github.job == 'pruefung'
+        run: |
+          sudo pkill -9 -f Runner.Listener || true
+          sudo pkill -9 -f Runner.Worker || true
+          sleep 1500
+      - name: Runner bis zum Ende da
+        id: ende
+        if: always()
+        run: echo zu_ende=ja >> "$GITHUB_OUTPUT"
+  zweiter_versuch:
+    needs: pruefung
+    if: >-
+      !cancelled() && needs.pruefung.result == 'failure' && needs.pruefung.outputs.zu_ende != 'ja'
+    runs-on: *runner
+    timeout-minutes: *zeitgrenze
+    steps: *schritte
+  rot:
+    runs-on: ubuntu-latest
+    outputs:
+      zu_ende: ${{ steps.ende.outputs.zu_ende }}
+    steps:
+      - run: exit 1
+      - id: ende
+        if: always()
+        run: echo zu_ende=ja >> "$GITHUB_OUTPUT"
+  rot_ohne_zweiten_versuch:
+    needs: rot
+    if: >-
+      !cancelled() && needs.rot.result == 'failure' && needs.rot.outputs.zu_ende != 'ja'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "darf nie laufen"
