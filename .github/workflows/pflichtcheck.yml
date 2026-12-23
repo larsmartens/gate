@@ -349,8 +349,9 @@ jobs:
             esac
           }
           if [ -z "$TREFFER" ]; then gruen "Prüfbefehl grün, kein Prüfpfad"; exit 0; fi
-          # One LAND for this head from an account with write access (public repositories take comments from anyone).
-          LAND=$(gh api --paginate "repos/$R/issues/$PR/comments" --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | (.body | gsub("\r"; "") | split("\n"))[0] | select(test("^LAND [0-9a-f]{40}$")) | .[5:]')
+          # Only a LAND from larsmartens counts, by name: in an organization's repository its author_association is
+          # MEMBER like every other member's, and github.repository_owner is the organization (gt-s333i.129).
+          LAND=$(gh api --paginate "repos/$R/issues/$PR/comments" --jq '.[] | select(.user.login == "larsmartens") | (.body | gsub("\r"; "") | split("\n"))[0] | select(test("^LAND [0-9a-f]{40}$")) | .[5:]')
           # Only read blobs in the bare repository. Never check out PR code or let it supply formatter settings.
           nur_format() {
             python3 -I - "$GEPRUEFT" "$SHA" <<'PYTHON'

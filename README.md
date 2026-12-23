@@ -29,6 +29,7 @@ verbreitet sich der Wurm AI Hulud. Skills, `AGENTS.md` und `CLAUDE.md` starten n
 sie bleiben Sache der Listen des Repos. Grenze: Wer ein Token mit Schreibrecht hat, kann auch `LAND` kommentieren;
 das Gate macht eine solche Änderung sichtbar, es beweist nicht, wer sie freigab.
 
+Ein LAND zählt nur vom Konto larsmartens, auch im Repo einer Organisation; Schreibrecht allein genügt nicht.
 Nach einem Rebase gilt das letzte LAND desselben PRs weiter, wenn Git den freigegebenen Stand
 konfliktfrei auf die neue gemeinsame Basis übertragen kann und der gesamte Dateibaum genau dem neuen
 Kopf entspricht. Bei unveränderter gemeinsamer Basis darf seit dem letzten LAND ausschließlich
