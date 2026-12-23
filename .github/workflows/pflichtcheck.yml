@@ -159,8 +159,10 @@ jobs:
         with: { bun-version: "${{ steps.werkzeuge.outputs.bun }}" }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.werkzeuge.outputs.pnpm != ''
-        # dest je Runner: die selbst gehosteten Runner teilen HOME (/srv/ci/home); zwei gleichzeitige Installationen nach
-        # ~/setup-pnpm brachen am 14.12. dreimal mit ENOTEMPTY bzw. "self-installer exits with code 1" ab.
+        # dest je Runner: die festen Host-Runner teilen HOME (/srv/ci/home); zwei gleichzeitige Installationen nach
+        # ~/setup-pnpm brachen am 14.12. dreimal mit ENOTEMPTY bzw. "self-installer exits with code 1" ab. Ein JIT-Runner
+        # hat HOME je Platz (/srv/ci/jit/home-<Platz>), die Paket-Caches teilen sich alle Plätze (/srv/ci/jit/cache,
+        # GETEILT in agent-harness agents/tools/ci_jit.py).
         with: { version: "${{ steps.werkzeuge.outputs.pnpm != 'package.json' && steps.werkzeuge.outputs.pnpm || '' }}", dest: "${{ runner.temp }}/setup-pnpm" }
       # rustup installs into HOME, which a host runner keeps per slot (agent-harness agents/tools/ci_jit.py) but whose
       # PATH lacks ~/.cargo/bin: on PATH the action finds the rustup of the slot's last Rust job instead of installing
