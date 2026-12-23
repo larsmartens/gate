@@ -260,6 +260,17 @@ PR_LAUF = {'actions/checkout', 'merge', 'actions/cache/restore', 'pruef', 'urtei
 PENDING = [('gate-tests', 'pending'), ('gate', 'pending')]
 
 
+# Actions outside GitHub's own that every calling repository with a list of allowed actions allows.
+FREIGEGEBEN = {'astral-sh/setup-uv', 'dtolnay/rust-toolchain', 'oven-sh/setup-bun', 'pnpm/action-setup'}
+
+
+def test_a_new_action_is_allowed_in_the_calling_repositories_first():
+    """GitHub holds every action of this workflow against the calling repository's list before the first step, needed or
+    not: in December 2026 a new action ended every gate run of such a repository with startup_failure."""
+    fremd = {name for s in JOB['steps'] if (name := s.get('uses', '').split('@')[0]) and not name.startswith('actions/')}
+    assert fremd <= FREIGEGEBEN, 'hier eintragen und vor dem Merge in agent-harness `neu/ci/gate-rollout aktionen <Zweig> --freigeben`'
+
+
 @pytest.mark.parametrize('ereignis,schritte,status', [
     (dict(), PR_LAUF, PENDING),
     (dict(rot='pruef'), PR_LAUF, PENDING),                            # a red command is still judged
