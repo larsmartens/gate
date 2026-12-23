@@ -20,16 +20,17 @@ Ein Lauf ist ein Job:
 
 Urteil: `gate` ist grün, wenn der Prüfbefehl grün ist und der PR keinen Prüfpfad berührt
 (`.github/review-paths` als Glob, Liste `hoch` in `.agents/review-stufen.toml` als Regex, beides aus dem
-Standardzweig) oder ein Konto mit Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in der ersten Kommentarzeile freigibt.
+Standardzweig) oder das Konto larsmartens den Kopf mit `LAND <Kopf-SHA>` in der ersten Kommentarzeile freigibt.
 
 In jedem Repo sind außerdem Prüfpfad, unabhängig von seinen Listen: Dateien, die ein Agent, ein Editor oder GitHub
 schon beim Öffnen oder Pushen ausführt oder befolgt, etwa `.claude/settings.json`, `.gemini/`, `.cursor/`,
 `.vscode/`, `.mcp.json` und `.github/`. Maßgeblich ist die Liste `AGENTEN` im Schritt Urteil. Über solche Dateien
 verbreitet sich der Wurm AI Hulud. Skills, `AGENTS.md` und `CLAUDE.md` starten nichts von selbst und ändern sich oft;
-sie bleiben Sache der Listen des Repos. Grenze: Wer ein Token mit Schreibrecht hat, kann auch `LAND` kommentieren;
+sie bleiben Sache der Listen des Repos. Grenze: Wer ein Token des Kontos larsmartens hat, kann auch `LAND` kommentieren;
 das Gate macht eine solche Änderung sichtbar, es beweist nicht, wer sie freigab.
 
-Ein LAND zählt nur vom Konto larsmartens, auch im Repo einer Organisation; Schreibrecht allein genügt nicht.
+„Inhaber“ ist hier immer das Konto larsmartens, auch im Repo einer Organisation: Nur sein LAND, sein Re-run und sein
+Push starten dort einen Lauf, und nur sein LAND zählt; Schreibrecht allein genügt nicht.
 Nach einem Rebase gilt das letzte LAND desselben PRs weiter, wenn Git den freigegebenen Stand
 konfliktfrei auf die neue gemeinsame Basis übertragen kann und der gesamte Dateibaum genau dem neuen
 Kopf entspricht. Bei unveränderter gemeinsamer Basis darf seit dem letzten LAND ausschließlich
@@ -60,7 +61,7 @@ Beide Ereignisse laufen in der Fassung des Standardzweigs, und der Aufrufer nimm
 ein PR kann sein eigenes Urteil nicht ändern. PRs aus Forks bekommen `gate` rot ohne Lauf.
 
 Der `runner` des Aufrufers (bei privaten Repos Lars' Host) gilt nur, wenn Akteur und PR-Autor der Repo-Inhaber
-sind; jeder andere Lauf geht auf `ubuntu-latest` und zählt zu den Actions-Minuten. Auf dem Host setzt das der
+sind; jeder andere Lauf, auch jeder im Repo einer Organisation, geht auf `ubuntu-latest` und zählt zu den Actions-Minuten. Auf dem Host setzt das der
 Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zulassen`): Wer Schreibrecht hat, kann
 auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
 

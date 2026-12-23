@@ -310,6 +310,24 @@ def test_only_the_owners_own_prs_reach_the_callers_runner(ereignis, runner):
     assert ausdruck(JOB['runs-on'], kontext(**ereignis)) == runner
 
 
+@pytest.mark.parametrize('ereignis,startet', [
+    (dict(event='issue_comment'), True),
+    (dict(event='issue_comment', akteur=ANDERER), False),
+    (dict(versuch='2'), True),
+    (dict(versuch='2', ausloeser=ANDERER), False),
+    (dict(event='push'), True),
+    (dict(event='push', akteur=ANDERER), False),
+    (dict(entwurf=True), True),
+    (dict(entwurf=True, akteur=ANDERER), False),
+])
+def test_an_organizations_repository_starts_like_the_owners(ereignis, startet):
+    """There github.repository_owner is the organization, which triggers nothing itself; the host has no runner for it."""
+    ctx = kontext(**ereignis)
+    ctx['github']['repository_owner'] = 'firma'
+    assert _wahr(ausdruck(JOB['if'], ctx)) == startet
+    assert ausdruck(JOB['runs-on'], ctx) == 'ubuntu-latest'
+
+
 # The judgment (step urteil) against a fake GitHub. Defaults: the command went green on ALT, the base branch is
 # still ALT, the PR changes docs/a.md, review paths are bin/* and the regex list HOCH.
 def dateien(namen):
