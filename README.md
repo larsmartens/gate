@@ -65,6 +65,10 @@ sind; jeder andere Lauf, auch jeder im Repo einer Organisation, geht auf `ubuntu
 Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zulassen`): Wer Schreibrecht hat, kann
 auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
 
+Eine neue Action in `pflichtcheck.yml` beendet jeden Lauf eines Repos mit eigener Liste erlaubter Actions vor dem ersten
+Schritt (`startup_failure`), auch wenn das Repo sie nicht braucht. Darum nach dem Review und vor dem Merge in agent-harness
+`neu/ci/gate-rollout aktionen <Zweig> --freigeben` ausführen; ein Test hier wird rot, bis die Action in `FREIGEGEBEN` steht.
+
 Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q`.
 
 ## Hooks
