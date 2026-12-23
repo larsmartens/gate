@@ -8,7 +8,7 @@
 # command is green and either no path from the default branch's .github/review-paths (glob) or .agents/review-stufen.toml
 # (list hoch, Python regex) nor a file of the fixed list AGENTEN (settings an agent, editor or GitHub acts on, in every
 # repository) is touched (old and new name of a rename count; 300 or more changed files count as a review path), or a
-# PR comment's first line, from an account with write access, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil).
+# PR comment's first line, from the account larsmartens, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil).
 # issue_comment: no tests; the same judgment when gate-tests on the current head is green.
 # schedule, workflow_dispatch: the repository's full run (input volllauf) on the default branch; a red run fails the
 # workflow, which the harness reports as a red base branch.
@@ -43,14 +43,17 @@ jobs:
     # for review (ready_for_review) runs the gate as before; the owner's drafts are gated unchanged. Only the owner
     # re-runs a gate: another account's re-run starts nothing, a new head or ready_for_review runs it anew. A comment
     # run starts only for the owner's comment; the judgment of the next PR run still reads every LAND as before.
+    # The owner is named, as in the judgment: in an organization's repository github.repository_owner is the
+    # organization, so no LAND, re-run or push would ever start there (gt-s333i.129).
     if: >-
-      (github.event_name != 'pull_request_target' || !github.event.pull_request.draft || github.triggering_actor == github.repository_owner)
-      && (github.run_attempt == '1' || github.triggering_actor == github.repository_owner)
-      && (github.event_name != 'issue_comment' || github.triggering_actor == github.repository_owner)
-      && (github.event_name != 'push' || github.triggering_actor == github.repository_owner)
+      (github.event_name != 'pull_request_target' || !github.event.pull_request.draft || github.triggering_actor == 'larsmartens')
+      && (github.run_attempt == '1' || github.triggering_actor == 'larsmartens')
+      && (github.event_name != 'issue_comment' || github.triggering_actor == 'larsmartens')
+      && (github.event_name != 'push' || github.triggering_actor == 'larsmartens')
     # The caller's runner may be Lars's host: only runs he triggered on his own PRs go there, every other account's
     # run on GitHub's runner (gt-ij4h2k). The host's just-in-time runners enforce the same rule themselves
     # (agent-harness agents/tools/ci_jit.py, zulassen), because a collaborator can write a workflow of their own.
+    # An organization's repository has no runner on that host, so its runs stay on GitHub's runner.
     runs-on: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event.pull_request.user.login || github.event.issue.user.login || github.actor) == github.repository_owner && (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'pull_request_target' && 20 || (github.event_name == 'issue_comment' || github.event_name == 'push') && 5 || 120 }}
     # On the job, not the caller's workflow: a skipped comment run must not take the place of a waiting one. A new
