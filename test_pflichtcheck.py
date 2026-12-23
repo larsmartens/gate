@@ -324,7 +324,8 @@ def pr_github(*, dateien_pr=('docs/a.md',), kommentare=(), zugehoerig='OWNER', t
         f'{R}/commits/{kopf}/statuses': [{'context': 'gate-tests', 'state': s,
                                           'description': f'Prüfbefehl grün auf Basis {testbasis}'} for s in tests],
         f'{R}/compare/{BASIS}...{getestet}': dateien(dateien_pr),
-        f'{R}/issues/7/comments': [{'author_association': zugehoerig, 'body': k} for k in kommentare],
+        f'{R}/issues/7/comments': [{'user': {'login': INHABER if zugehoerig == 'OWNER' else ANDERER},
+                                    'author_association': zugehoerig, 'body': k} for k in kommentare],
         f'{R}/git/ref/heads/main': zweig if isinstance(zweig, Fehler) else {'object': {'sha': zweig}},
         f'{R}/compare/{testbasis}...{zweig}': dateien(basis_geaendert),
     }
@@ -376,9 +377,21 @@ def test_land_for_another_head_waits(tmp_path):
     assert gate(urteil(tmp_path, dateien_pr=['bin/zusage'], kommentare=[f'LAND {"c" * 40}'])) == ['pending']
 
 
-def test_land_from_an_account_without_write_access_does_not_count(tmp_path):
-    assert gate(urteil(tmp_path, dateien_pr=['bin/zusage'], kommentare=[f'LAND {SHA}'], zugehoerig='NONE')) == [
-        'pending']
+@pytest.mark.parametrize('konto,rolle,besitzer,erwartet', [
+    (INHABER, 'OWNER', INHABER, 'success'),
+    (INHABER, 'MEMBER', 'firma', 'success'),            # an organization's repository
+    (ANDERER, 'MEMBER', 'firma', 'pending'),
+    (ANDERER, 'COLLABORATOR', INHABER, 'pending'),      # write access is not enough
+    (ANDERER, 'NONE', INHABER, 'pending'),
+])
+def test_only_a_land_from_the_owners_account_counts(tmp_path, konto, rolle, besitzer, erwartet):
+    antworten = pr_github(dateien_pr=['bin/zusage'])
+    antworten[f'{R}/issues/7/comments'] = [{'user': {'login': konto}, 'author_association': rolle,
+                                            'body': f'LAND {SHA}'}]
+    ctx = kontext('issue_comment')
+    ctx['github']['repository_owner'] = besitzer
+    r = schritt(tmp_path, 'urteil', ctx, antworten)
+    assert gate(r) == [erwartet], r.out
 
 
 def test_regex_in_list_hoch_is_a_review_path(tmp_path):
@@ -565,7 +578,7 @@ def test_land_after_ruff(tmp_path, variante, erwartet):
         (repo / 'extra').touch()
     kopf = commit(nach, 'after review')
     antworten = pr_github(dateien_pr=['script.py'], kommentare=[f'LAND {alt}'], getestet=kopf, review_paths='*',
-                          zugehoerig='NONE' if variante == 'unauthorized' else 'OWNER')
+                          zugehoerig='COLLABORATOR' if variante == 'unauthorized' else 'OWNER')
     antworten[f'{R}/compare/{BASIS}...{kopf}']['merge_base_commit'] = {'sha': basis}
     antworten[f'{R}/compare/{basis}...{alt}'] = {'merge_base_commit': {'sha': basis}}
     r = urteil(tmp_path / 'run', 'issue_comment' if variante == '968' else 'pull_request_target',
