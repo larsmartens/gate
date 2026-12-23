@@ -338,9 +338,9 @@ def pr_github(*, dateien_pr=('docs/a.md',), kommentare=(), zugehoerig='OWNER', t
 def urteil(tmp_path, event='issue_comment', pruef='success', getestet=SHA, testbasis=ALT, ok=True, server=None,
            antworten=None, **github):
     """The statuses the judgment sets. A PR run knows its command's outcome and base; a comment run reads both."""
-    steps = {'pruef': {'outcome': 'skipped'}, 'merge': {'outcome': 'skipped', 'outputs': {}}}
+    steps = {'pruef': {'outcome': 'skipped'}}
     if event == 'pull_request_target':
-        steps = {'pruef': {'outcome': pruef}, 'merge': {'outcome': 'success', 'outputs': {'basis': testbasis}}}
+        steps = {'pruef': {'outcome': pruef}, 'merge': {'outputs': {'basis': testbasis}}}
     r = schritt(tmp_path, 'urteil', kontext(event, kopf=getestet, steps=steps),
                 antworten or pr_github(getestet=getestet, testbasis=testbasis, **github), server)
     assert (r.rc == 0) == ok, r.out
