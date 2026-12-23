@@ -114,10 +114,13 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          # The judgment shows this reason, cut to 140 characters: a branch name goes last.
+          rot() { echo "::error::$1"; echo "grund=$1" >> "$GITHUB_OUTPUT"; exit 1; }
+          git show-ref -q --verify "refs/remotes/origin/$BASIS" || rot "Basiszweig fehlt: $BASIS"
           # As GitHub's merge ref of a pull_request run: the base is HEAD^1, the PR's changes are BASE..HEAD.
           git checkout -q --detach "origin/$BASIS"
           git -c user.name=gate -c user.email=gate@localhost merge -q --no-ff --no-edit "$SHA" \
-            || { echo "::error::Konflikt mit $BASIS"; exit 1; }
+            || rot "Konflikt mit der Basis"
           echo "basis=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
       - name: Werkzeuge
         id: werkzeuge
@@ -219,7 +222,7 @@ jobs:
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
           KOPF_SHA: ${{ github.event.pull_request.head.sha }}
           PRUEF: ${{ steps.pruef.outcome }}
-          MERGE: ${{ steps.merge.outcome }}
+          MERGE: ${{ steps.merge.outputs.grund }}
           TESTBASIS: ${{ steps.merge.outputs.basis }}
           AGENTEN: '(^|/)(\.(codex|gemini|cursor|vscode|opencode|devcontainer|github)(/|$)|\.claude(/(settings[^/]*\.json$|(hooks|agents|commands)(/|$))|$)|\.agents$|(\.mcp|\.devcontainer|opencode)\.jsonc?$|\.cursorrules$|[^/]*\.code-workspace$)'
         run: |
@@ -288,7 +291,7 @@ jobs:
               success/*) setze success gate-tests "Prüfbefehl grün auf Basis $TESTBASIS" ;;
               failure/*) GRUND="Prüfbefehl rot" ;;
               cancelled/*) GRUND="Prüfbefehl abgebrochen (Zeitgrenze oder neuer Kopf)" ;;
-              */failure) GRUND="Konflikt mit der Basis" ;;
+              */?*) GRUND=$MERGE ;;
               *) GRUND="Prüfbefehl nicht gelaufen (Checkout oder Einrichtung rot)" ;;
             esac
             if [ "$PRUEF" != success ]; then setze failure gate-tests "$GRUND"; setze failure gate "$GRUND"; exit 0; fi

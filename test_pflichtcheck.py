@@ -642,6 +642,32 @@ def test_pr_command_tests_the_merge_of_the_head_onto_its_base(tmp_path):
     assert pruef.rc == 0 and pruef.out.split() == [basis, kopf, 'a', 'b', 'c'], pruef.out
 
 
+BASISZWEIG = 'stapel/' + 'x' * 150   # longer than the 140 characters of a status
+
+
+@pytest.mark.parametrize('geloescht,grund', [(True, f'Basiszweig fehlt: {BASISZWEIG}'),
+                                             (False, 'Konflikt mit der Basis')])
+def test_a_failed_merge_names_its_reason(tmp_path, geloescht, grund):
+    """The event of a started run keeps the name of a base branch that was deleted meanwhile."""
+    repo, git, commit = repository(tmp_path)
+    commit('base\n', 'base')
+    git('switch', '-qc', BASISZWEIG)
+    commit('moved\n', 'base moved')
+    git('switch', '-qc', 'pr', 'main')
+    kopf = commit('pr\n', 'pr')
+    if geloescht:
+        git('branch', '-qD', BASISZWEIG)
+    subprocess.run(['git', 'clone', '-q', repo, tmp_path / 'ws'], check=True)
+    ctx = kontext(kopf=kopf)
+    ctx['github']['event']['pull_request']['base']['ref'] = BASISZWEIG
+    merge = schritt(tmp_path / 'm', 'merge', ctx, cwd=tmp_path / 'ws')
+    ctx['steps'] = {'merge': {'outcome': 'failure', 'outputs': merge.ausgaben}, 'pruef': {'outcome': 'skipped'}}
+    r = schritt(tmp_path / 'u', 'urteil', ctx, pr_github(getestet=kopf))
+    assert r.status == [('gate-tests', 'failure', kopf), ('gate', 'failure', kopf)], r.out
+    assert r.beschreibung == [grund[:140]] * 2
+    assert merge.rc and f'::error::{grund.split()[0]}' in merge.out
+
+
 def test_commands_get_the_trace_of_the_full_run_and_never_the_token(tmp_path):
     restore, save = SCHRITTE['actions/cache/restore'], SCHRITTE['actions/cache/save']
     pfad = restore['with']['path']
