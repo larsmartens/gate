@@ -54,19 +54,21 @@ jobs:
     # run on GitHub's runner (gt-ij4h2k). The host's just-in-time runners enforce the same rule themselves
     # (agent-harness agents/tools/ci_jit.py, zulassen), because a collaborator can write a workflow of their own.
     # An organization's repository has no runner on that host, so its runs stay on GitHub's runner.
-    runs-on: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event.pull_request.user.login || github.event.issue.user.login || github.actor) == github.repository_owner && (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) || 'ubuntu-latest' }}
-    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 20 || (github.event_name == 'issue_comment' || github.event_name == 'push') && 5 || 120 }}
+    runs-on: &runner ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event.pull_request.user.login || github.event.issue.user.login || github.actor) == github.repository_owner && (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) || 'ubuntu-latest' }}
+    timeout-minutes: &zeitgrenze ${{ github.event_name == 'pull_request_target' && 20 || (github.event_name == 'issue_comment' || github.event_name == 'push') && 5 || 120 }}
     # On the job, not the caller's workflow: a skipped comment run must not take the place of a waiting one. A new
     # PR head cancels the run of the old one, a newer push the run of the older one (it judges every open PR
     # against the newer base); judgments and full runs queue.
-    concurrency:
+    concurrency: &gruppe
       group: gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request_target' || github.event_name == 'push' }}
     # The token with statuses: write goes only to the two steps that set statuses; the PR's own code (checkout,
     # merge, setup, command, full run) runs without it, as the tests did before the central workflow.
-    env:
+    env: &umgebung
       R: ${{ github.repository }}
-    steps:
+    outputs:
+      zu_ende: ${{ steps.ende.outputs.zu_ende }}
+    steps: &schritte
       - name: gh
         run: |
           set -euo pipefail
@@ -415,3 +417,22 @@ jobs:
           else
             setze pending gate "wartet auf LAND für ${SHA:0:12} (Prüfpfad $TREFFER)"
           fi
+      # Missing after a job that ended red: its runner died, no judgment was made (zweiter_versuch).
+      - name: Runner bis zum Ende da
+        id: ende
+        if: always()
+        run: echo zu_ende=ja >> "$GITHUB_OUTPUT"
+  # A runner that loses its connection (host under load, spot VM taken away) ends the job red after about ten minutes
+  # without a judgment, and gate stayed pending for good (gt-cfb997.164). The same job then runs once more on another
+  # runner. A red command or judgment is no such case: its job reaches the last step. A full run is not repeated: the
+  # workflow would stay red anyway.
+  zweiter_versuch:
+    needs: pruefung
+    if: >-
+      !cancelled() && needs.pruefung.result == 'failure' && needs.pruefung.outputs.zu_ende != 'ja'
+      && (github.event_name == 'pull_request_target' || github.event_name == 'issue_comment' || github.event_name == 'push')
+    runs-on: *runner
+    timeout-minutes: *zeitgrenze
+    concurrency: *gruppe
+    env: *umgebung
+    steps: *schritte
