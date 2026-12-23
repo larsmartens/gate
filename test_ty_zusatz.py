@@ -43,7 +43,7 @@ def einbinden(repo, hook_repo, ty_args="[]", skripte_args="[]"):
     (repo / ".pre-commit-config.yaml").write_text(
         f"repos:\n  - repo: {OFFIZIELL}\n    rev: v1.5.0\n    hooks:\n      - id: ty\n        args: {ty_args}\n"
         f"  - repo: {quelle}\n    rev: {rev}\n    hooks:\n      - id: ty-skripte\n        args: {skripte_args}\n"
-        "      - id: ty-altfunde\n"
+        "      - id: ty-altfunde\n      - id: no-mypy-ignore\n"
     )
 
 
@@ -112,6 +112,13 @@ def test_neuer_fund_rot_vor_dem_push_und_im_gate(repo, datei):
     for lauf, rot in ((push(repo), ["ty"]), (gate(repo), ["ty", "ty-altfunde"])):
         assert urteile(lauf) == rot, lauf.stdout
         assert f"--> {datei}" in lauf.stdout
+
+
+def test_mypy_ausnahme_rot(repo):
+    (repo / "haupt.py").write_text("from hilfe import zahl\n\nwert: int = zahl()  # type: ignore[assignment]\n")
+    r = push(repo)
+    assert urteile(r) == ["no-mypy-ignore"], r.stdout
+    assert "haupt.py:3:" in r.stdout
 
 
 def test_geloeschtes_importiertes_modul_rot(repo):
