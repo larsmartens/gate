@@ -401,7 +401,11 @@ def test_the_repositorys_own_list_replaces_the_default(tmp_path):
 ])
 def test_logic_waits_for_land_without_a_list(tmp_path, datei):
     pr = {'dateien_pr': ['tests/test_a.py', datei], 'hoch': None}
-    assert gate(urteil(tmp_path / 'ohne', 'pull_request_target', **pr)) == ['pending']
+    assert gate(urteil(tmp_path, 'pull_request_target', **pr)) == ['pending']
+
+
+def test_logic_lands_only_with_a_valid_land_without_a_list(tmp_path):
+    pr = {'dateien_pr': ['src/app.py'], 'hoch': None}
     assert gate(urteil(tmp_path / 'fremd', **pr, kommentare=[f'LAND {SHA}'], zugehoerig='NONE')) == ['pending']
     assert gate(urteil(tmp_path / 'mit', **pr, kommentare=[f'LAND {SHA}'])) == ['success']
 
