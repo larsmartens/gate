@@ -66,8 +66,9 @@ Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zul
 auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
 
 Eine neue Action in `pflichtcheck.yml` beendet jeden Lauf eines Repos mit eigener Liste erlaubter Actions vor dem ersten
-Schritt (`startup_failure`), auch wenn das Repo sie nicht braucht. Darum nach dem Review und vor dem Merge in agent-harness
-`neu/ci/gate-rollout aktionen <Zweig> --freigeben` ausführen; ein Test hier wird rot, bis die Action in `FREIGEGEBEN` steht.
+Schritt (`startup_failure`), auch wenn das Repo sie nicht braucht. Darum die Action hier in `FREIGEGEBEN` eintragen (ein Test
+erinnert daran, die Repos prüft er nicht) und nach dem Review, vor dem Merge, in agent-harness
+`neu/ci/gate-rollout aktionen <Zweig> --freigeben` ausführen.
 
 Tests: `uv run --no-project --with pytest --with pyyaml python -m pytest -q`.
 

@@ -266,9 +266,9 @@ FREIGEGEBEN = {'astral-sh/setup-uv', 'dtolnay/rust-toolchain', 'oven-sh/setup-bu
 
 def test_a_new_action_is_allowed_in_the_calling_repositories_first():
     """GitHub holds every action of this workflow against the calling repository's list before the first step, needed or
-    not: in December 2026 one new action ended every gate run of three repositories with startup_failure."""
+    not: in December 2026 a new action ended every gate run of such a repository with startup_failure."""
     fremd = {name for s in JOB['steps'] if (name := s.get('uses', '').split('@')[0]) and not name.startswith('actions/')}
-    assert fremd <= FREIGEGEBEN, 'erst in agent-harness `neu/ci/gate-rollout aktionen <Zweig> --freigeben`, dann hier eintragen'
+    assert fremd <= FREIGEGEBEN, 'hier eintragen und vor dem Merge in agent-harness `neu/ci/gate-rollout aktionen <Zweig> --freigeben`'
 
 
 @pytest.mark.parametrize('ereignis,schritte,status', [
