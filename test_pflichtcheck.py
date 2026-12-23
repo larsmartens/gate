@@ -179,15 +179,16 @@ def einsetzen(wert, ctx):
 
 
 def kontext(event='pull_request_target', akteur=INHABER, ausloeser=None, autor=INHABER, entwurf=False, versuch='1',
-            fork=None, kopf=SHA, steps=None, inputs=None):
+            fork=None, kopf=SHA, steps=None, inputs=None, inhaber=INHABER, rolle=None):
     ereignis = {'repository': {'default_branch': 'main'}}
     if event == 'pull_request_target':
         ereignis['pull_request'] = {'number': 7, 'draft': entwurf, 'user': {'login': autor}, 'base': {'ref': 'main'},
                                     'head': {'sha': kopf, 'repo': {'full_name': fork or REPO}}}
     elif event == 'issue_comment':
         ereignis['issue'] = {'number': 7, 'user': {'login': autor}, 'pull_request': {}}
+        ereignis['comment'] = {'author_association': rolle or ('OWNER' if akteur == inhaber else 'COLLABORATOR')}
     return {'github': {'event_name': event, 'event': ereignis, 'actor': akteur, 'triggering_actor': ausloeser or akteur,
-                       'repository_owner': INHABER, 'repository': REPO, 'run_attempt': versuch, 'run_id': '5',
+                       'repository_owner': inhaber, 'repository': REPO, 'run_attempt': versuch, 'run_id': '5',
                        'token': TOKEN},
             'inputs': {'runner': 'self-hosted', 'setup': '', 'pruefbefehl': 'true', 'volllauf': '', **(inputs or {})},
             'steps': steps or {}}
@@ -271,6 +272,8 @@ PENDING = [('gate-tests', 'pending'), ('gate', 'pending')]
     (dict(fork='fremd/x'), set(), [('gate', 'failure')]),             # fork: red, nothing of its code runs
     (dict(event='issue_comment', akteur=ANDERER), None, None),
     (dict(event='issue_comment'), {'urteil'}, []),
+    (dict(event='issue_comment', inhaber='firma', rolle='MEMBER'), {'urteil'}, []),   # an organization's repository
+    (dict(event='issue_comment', inhaber='firma'), None, None),
     (dict(event='push', akteur=ANDERER), None, None),
     (dict(event='push'), {'urteil'}, []),
     (dict(event='schedule', inputs={'volllauf': 'make test'}), {'actions/checkout', 'voll', 'actions/cache/save'}, []),
@@ -429,6 +432,7 @@ def test_tests_docs_and_lock_files_need_no_land_without_a_list(tmp_path, dateien
     (['package.json', 'web/pnpm-workspace.yaml', 'pnpm-lock.yaml', '.nvmrc'], 'success'),
     (['pyproject.toml', 'x/requirements-dev.txt', '.pre-commit-config.yaml', 'conf/mise/config.toml'], 'success'),
     (['gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'rust/Cargo.toml'], 'success'),
+    (['Dockerfile', 'deploy/core.Dockerfile', 'compose.yaml', 'ops/docker-compose.dev.yml', 'app/build.gradle.kts'], 'success'),
     (['package.json', 'src/App.jsx'], 'pending'),             # someone adapted the code on the same branch
     (['gradle/wrapper/gradle-wrapper.jar'], 'pending'),
     (['package.json', '.github/workflows/ci.yml'], 'pending'),

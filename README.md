@@ -13,7 +13,7 @@ Ein Lauf ist ein Job:
 | `pull_request_target` (PR geöffnet oder neuer Kopf) | Status `gate` auf pending, Merge des PR-Kopfs auf seine Basis, Prüfbefehl des Repos (`BASE` = Basis), Ergebnis als Status `gate-tests`, dann das Urteil |
 | `pull_request_target` an einem Entwurf, ausgelöst von einem anderen Konto als dem Inhaber | nichts, keine Minute; „Ready for review“ startet den Lauf wie oben |
 | Re-run durch ein anderes Konto als den Inhaber | nichts, keine Minute; ein neuer Kopf oder „Ready for review“ prüft neu |
-| `issue_comment` eines anderen Kontos als des Inhabers | nichts, keine Minute; sein `LAND` liest erst der nächste PR-Lauf |
+| `issue_comment` eines anderen Kontos als des Inhabers (im Repo einer Organisation: eines Mitglieds) | nichts, keine Minute; sein `LAND` liest erst der nächste PR-Lauf |
 | `issue_comment` mit `LAND <sha>` | nur das Urteil, wenn `gate-tests` am aktuellen Kopf grün ist |
 | `push` auf den Standardzweig (vom Inhaber) | nur das Urteil über jeden offenen PR mit grünem `gate`: rot, wenn die Basis seit seinem Test ihn berührt |
 | `schedule`, `workflow_dispatch` | Volllauf des Repos auf dem Standardzweig (nur wo der Aufrufer einen nennt) |
@@ -23,8 +23,9 @@ Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in der ersten Kommentarzeile freigib
 
 Prüfpfad ist jede Logik. Ohne eigene Liste gilt für ein Repo `VORGABE` im Schritt Urteil: jeder Pfad außer Tests,
 Dokumenten (Markdown, Word, PowerPoint, PDF, Bilder) und Lockdateien. Auf Zweigen von Renovate und Dependabot (`renovate/`,
-`dependabot/`) sind auch die Dateien frei, in denen sie Versionen heben (`VERSIONEN`, etwa `package.json`); hat dort
-jemand Quellcode angepasst, wartet der PR. Gradle-Bauskripte und der Gradle-Wrapper sind Code und warten auch dort.
+`dependabot/`) sind auch die Dateien frei, in denen sie Versionen heben (`VERSIONEN`, etwa `package.json`, Dockerfile oder
+`build.gradle`); hat dort jemand anderen Quellcode angepasst, wartet der PR. Der Gradle-Wrapper (`gradlew`,
+`gradle-wrapper.jar`) ist ein Programm und wartet auch dort.
 
 Ein Repo ändert das in seinem Standardzweig: Die Liste `hoch` in `.agents/review-stufen.toml` (Regex) ersetzt die
 Vorgabe samt der Ausnahme für Renovate, `.github/review-paths` (Glob) ergänzt weitere Pfade. Fehlt

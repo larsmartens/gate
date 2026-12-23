@@ -44,11 +44,12 @@ jobs:
     # PR as a draft when its usage limit is reached, so further pushes must not run (gt-s333i.90.2). Marking it ready
     # for review (ready_for_review) runs the gate as before; the owner's drafts are gated unchanged. Only the owner
     # re-runs a gate: another account's re-run starts nothing, a new head or ready_for_review runs it anew. A comment
-    # run starts only for the owner's comment; the judgment of the next PR run still reads every LAND as before.
+    # run starts only for the owner's comment, in an organization's repository for a member's (no account is the owner
+    # there); the judgment of the next PR run still reads every LAND as before.
     if: >-
       (github.event_name != 'pull_request_target' || !github.event.pull_request.draft || github.triggering_actor == github.repository_owner)
       && (github.run_attempt == '1' || github.triggering_actor == github.repository_owner)
-      && (github.event_name != 'issue_comment' || github.triggering_actor == github.repository_owner)
+      && (github.event_name != 'issue_comment' || github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER')
       && (github.event_name != 'push' || github.triggering_actor == github.repository_owner)
     # The caller's runner may be Lars's host: only runs he triggered on his own PRs go there, every other account's
     # run on GitHub's runner (gt-ij4h2k). The host's just-in-time runners enforce the same rule themselves
@@ -232,8 +233,8 @@ jobs:
               | .*\.lockb?$ | (?:.*/)?(?:package-lock\.json|pnpm-lock\.yaml)$                  # lock files
             )''']
           # What Renovate and Dependabot raise versions in. On their branches VORGABE does not hold these files, so that
-          # pure updates keep landing by themselves; on any other branch they do (scripts, hooks, tool configuration).
-          VERSIONEN: '(^|/)(package\.json|pnpm-workspace\.yaml|pyproject\.toml|requirements[^/]*\.txt|Cargo\.toml|(\.?mise|mise/config)\.toml|[^/]*\.versions\.toml|gradle-wrapper\.properties|\.nvmrc|\.python-version|\.pre-commit-config\.yaml)$'
+          # pure updates keep landing by themselves (nobody gives them a LAND); on any other branch it does.
+          VERSIONEN: '(^|/)(([^/]*\.)?Dockerfile|(docker-)?compose[^/]*\.ya?ml|build\.gradle(\.kts)?|package\.json|pnpm-workspace\.yaml|pyproject\.toml|requirements[^/]*\.txt|Cargo\.toml|(\.?mise|mise/config)\.toml|[^/]*\.versions\.toml|gradle-wrapper\.properties|\.nvmrc|\.python-version|\.pre-commit-config\.yaml)$'
           AGENTEN: '(^|/)(\.(codex|gemini|cursor|vscode|opencode|devcontainer|github)(/|$)|\.claude(/(settings[^/]*\.json$|(hooks|agents|commands)(/|$))|$)|\.agents(/review-stufen\.toml)?$|(\.mcp|\.devcontainer|opencode)\.jsonc?$|\.cursorrules$|[^/]*\.code-workspace$)'
         run: |
           set -euo pipefail
