@@ -318,8 +318,7 @@ def test_a_job_whose_runner_died_runs_once_more(tmp_path, ereignis, ergebnis, le
         ausgaben = {k: ausdruck(v, ctx) for k, v in JOB['outputs'].items()}
     ctx['needs'] = {zweiter['needs']: {'result': ergebnis, 'outputs': ausgaben}}
     assert _wahr(ausdruck(zweiter['if'], ctx)) == startet
-    gleich = {'runs-on', 'timeout-minutes', 'concurrency', 'env', 'steps'}
-    assert {k: zweiter[k] for k in gleich} == {k: JOB[k] for k in gleich}
+    assert all(zweiter.get(k) == JOB[k] for k in JOB.keys() - {'if', 'outputs'})
 
 
 @pytest.mark.parametrize('ereignis,runner', [
