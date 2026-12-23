@@ -18,14 +18,22 @@ Ein Lauf ist ein Job:
 | `push` auf den Standardzweig (vom Inhaber) | nur das Urteil über jeden offenen PR mit grünem `gate`: rot, wenn die Basis seit seinem Test ihn berührt |
 | `schedule`, `workflow_dispatch` | Volllauf des Repos auf dem Standardzweig (nur wo der Aufrufer einen nennt) |
 
-Urteil: `gate` ist grün, wenn der Prüfbefehl grün ist und der PR keinen Prüfpfad berührt
-(`.github/review-paths` als Glob, Liste `hoch` in `.agents/review-stufen.toml` als Regex, beides aus dem
-Standardzweig) oder ein Konto mit Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in der ersten Kommentarzeile freigibt.
+Urteil: `gate` ist grün, wenn der Prüfbefehl grün ist und der PR keinen Prüfpfad berührt oder ein Konto mit
+Schreibrecht den Kopf mit `LAND <Kopf-SHA>` in der ersten Kommentarzeile freigibt.
 
-In jedem Repo sind außerdem Prüfpfad, unabhängig von seinen Listen: Dateien, die ein Agent, ein Editor oder GitHub
-schon beim Öffnen oder Pushen ausführt oder befolgt, etwa `.claude/settings.json`, `.gemini/`, `.cursor/`,
-`.vscode/`, `.mcp.json` und `.github/`. Maßgeblich ist die Liste `AGENTEN` im Schritt Urteil. Über solche Dateien
-verbreitet sich der Wurm AI Hulud. Skills, `AGENTS.md` und `CLAUDE.md` starten nichts von selbst und ändern sich oft;
+Prüfpfad ist jede Logik. Ohne eigene Liste gilt für ein Repo `VORGABE` im Schritt Urteil: jeder Pfad außer Tests,
+Dokumenten (Markdown, Word, PowerPoint, PDF, Bilder) und Lockdateien. Auf Zweigen von Renovate und Dependabot (`renovate/`,
+`dependabot/`) sind auch die Dateien frei, in denen sie Versionen heben (`VERSIONEN`, etwa `package.json`); hat dort
+jemand Quellcode angepasst, wartet der PR. Gradle-Bauskripte und der Gradle-Wrapper sind Code und warten auch dort.
+
+Ein Repo ändert das in seinem Standardzweig: Die Liste `hoch` in `.agents/review-stufen.toml` (Regex) ersetzt die
+Vorgabe samt der Ausnahme für Renovate, `.github/review-paths` (Glob) ergänzt weitere Pfade. Fehlt
+`.github/review-paths`, ist jeder Pfad Prüfpfad.
+
+In jedem Repo sind außerdem Prüfpfad, unabhängig von seinen Listen: die Liste `hoch` selbst und Dateien, die ein Agent,
+ein Editor oder GitHub schon beim Öffnen oder Pushen ausführt oder befolgt, etwa `.claude/settings.json`, `.gemini/`,
+`.cursor/`, `.vscode/`, `.mcp.json` und `.github/`. Maßgeblich ist die Liste `AGENTEN` im Schritt Urteil. Über solche
+Dateien verbreitet sich der Wurm AI Hulud. Skills, `AGENTS.md` und `CLAUDE.md` starten nichts von selbst und ändern sich oft;
 sie bleiben Sache der Listen des Repos. Grenze: Wer ein Token mit Schreibrecht hat, kann auch `LAND` kommentieren;
 das Gate macht eine solche Änderung sichtbar, es beweist nicht, wer sie freigab.
 

@@ -317,10 +317,12 @@ def dateien(namen):
 
 
 def pr_github(*, dateien_pr=('docs/a.md',), kommentare=(), zugehoerig='OWNER', tests=('success',), getestet=SHA,
-              kopf=None, testbasis=ALT, zweig=None, basis_geaendert=(), review_paths='bin/*\n', hoch=HOCH):
+              kopf=None, testbasis=ALT, zweig=None, basis_geaendert=(), review_paths='bin/*\n', hoch=HOCH,
+              kopfzweig='aufgabe'):
     kopf, zweig = kopf or getestet, zweig or testbasis
     antworten = {
-        f'{R}/pulls/7': {'head': {'sha': kopf}, 'base': {'sha': BASIS, 'ref': 'main'}, 'state': 'open'},
+        f'{R}/pulls/7': {'head': {'sha': kopf, 'ref': kopfzweig}, 'base': {'sha': BASIS, 'ref': 'main'},
+                         'state': 'open'},
         f'{R}/commits/{kopf}/statuses': [{'context': 'gate-tests', 'state': s,
                                           'description': f'Prüfbefehl grün auf Basis {testbasis}'} for s in tests],
         f'{R}/compare/{BASIS}...{getestet}': dateien(dateien_pr),
@@ -385,12 +387,55 @@ def test_regex_in_list_hoch_is_a_review_path(tmp_path):
     assert gate(urteil(tmp_path, dateien_pr=['agents/tools/secret_store.py'])) == ['pending']
 
 
-def test_without_list_hoch_only_review_paths_count(tmp_path):
-    assert gate(urteil(tmp_path, dateien_pr=['agents/tools/secret_store.py'], hoch=None)) == ['success']
+def test_the_repositorys_own_list_replaces_the_default(tmp_path):
+    assert gate(urteil(tmp_path / 'frei', dateien_pr=['src/app.py'])) == ['success']
+    assert gate(urteil(tmp_path / 'renovate', dateien_pr=['package.json'], kopfzweig='renovate/woche',
+                       hoch="hoch = ['^package']")) == ['pending']
+
+
+# A repository without a list of its own (hoch=None): the default list VORGABE; review-paths names none of the files.
+@pytest.mark.parametrize('datei', [
+    'src/app/scheduler.py', 'scripts/werkzeug', 'neu/x.sh', 'src/content/seiten.json', 'public/llms.txt', 'Dockerfile',
+    'package.json', 'pyproject.toml', 'requirements.txt', '.pre-commit-config.yaml', 'src/contest/a.py',
+    'src/latest_x.py', 'docs/conf.py', 'docs/seite.mdx',
+])
+def test_logic_waits_for_land_without_a_list(tmp_path, datei):
+    pr = {'dateien_pr': ['tests/test_a.py', datei], 'hoch': None}
+    assert gate(urteil(tmp_path / 'ohne', 'pull_request_target', **pr)) == ['pending']
+    assert gate(urteil(tmp_path / 'fremd', **pr, kommentare=[f'LAND {SHA}'], zugehoerig='NONE')) == ['pending']
+    assert gate(urteil(tmp_path / 'mit', **pr, kommentare=[f'LAND {SHA}'])) == ['success']
+
+
+def test_logic_moved_into_tests_waits_for_land(tmp_path):
+    antworten = pr_github(hoch=None)
+    antworten[f'{R}/compare/{BASIS}...{SHA}'] = {'files': [{'filename': 'tests/a.py', 'previous_filename': 'src/a.py'}]}
+    assert gate(urteil(tmp_path, antworten=antworten)) == ['pending']
+
+
+@pytest.mark.parametrize('dateien_pr', [
+    ['tests/conftest.py', 'app/test/x.runtime.ts', 'scripts/test_a.py', 'ui/a.test.mjs', 'e2e/live.spec.ts'],
+    ['README.md', 'docs/ablauf.md', 'docs/bild.png', 'angebot/Entwurf.docx'],
+    ['uv.lock', 'web/bun.lock', 'package-lock.json', 'web/pnpm-lock.yaml'],
+], ids=['tests', 'doku', 'lockdateien'])
+def test_tests_docs_and_lock_files_need_no_land_without_a_list(tmp_path, dateien_pr):
+    assert gate(urteil(tmp_path, 'pull_request_target', dateien_pr=dateien_pr, hoch=None)) == ['success']
+
+
+@pytest.mark.parametrize('dateien_pr,erwartet', [
+    (['package.json', 'web/pnpm-workspace.yaml', 'pnpm-lock.yaml', '.nvmrc'], 'success'),
+    (['pyproject.toml', 'x/requirements-dev.txt', '.pre-commit-config.yaml', 'conf/mise/config.toml'], 'success'),
+    (['gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'rust/Cargo.toml'], 'success'),
+    (['package.json', 'src/App.jsx'], 'pending'),             # someone adapted the code on the same branch
+    (['gradle/wrapper/gradle-wrapper.jar'], 'pending'),
+    (['package.json', '.github/workflows/ci.yml'], 'pending'),
+])
+@pytest.mark.parametrize('kopfzweig', ['renovate/woche', 'dependabot/npm_and_yarn/x-1.2'])
+def test_only_version_files_of_a_dependency_bot_need_no_land(tmp_path, kopfzweig, dateien_pr, erwartet):
+    assert gate(urteil(tmp_path, dateien_pr=dateien_pr, kopfzweig=kopfzweig, hoch=None)) == [erwartet]
 
 
 def test_unreadable_list_hoch_sets_no_green(tmp_path):
-    """Only a missing list means none; a failing GitHub must not let a regex path pass without LAND."""
+    """Only a missing list means the default; a failing GitHub must not let a path of the list pass without LAND."""
     r = urteil(tmp_path, dateien_pr=['agents/tools/secret_store.py'], hoch=Fehler('gh: Server Error (HTTP 502)'),
                ok=False)
     assert gate(r) == [None]
@@ -404,18 +449,19 @@ def test_without_review_paths_file_every_path_is_one(tmp_path):
     '.claude/settings.json', '.gemini/settings.json', '.cursor/rules/setup.mdc', '.vscode/tasks.json',   # AI Hulud
     '.github/workflows/ci.yml', '.mcp.json', 'app/.codex/config.toml', '.claude/hooks/start.sh', 'x.code-workspace',
     '.Claude/settings.json', '.claude',   # another case on macOS and Windows; a symlink in place of the folder
+    '.agents/review-stufen.toml',         # the list itself: it could free every path
 ])
 def test_agent_settings_wait_for_land_in_every_repository(tmp_path, datei):
     """The repository's own lists name none of them."""
-    assert gate(urteil(tmp_path / 'ohne', dateien_pr=['README.md', datei], hoch=None)) == ['pending']
-    assert gate(urteil(tmp_path / 'mit', dateien_pr=['README.md', datei], hoch=None, kommentare=[f'LAND {SHA}'])) == [
-        'success']
+    pr = {'dateien_pr': ['README.md', datei], 'hoch': 'hoch = []'}
+    assert gate(urteil(tmp_path / 'ohne', **pr)) == ['pending']
+    assert gate(urteil(tmp_path / 'mit', **pr, kommentare=[f'LAND {SHA}'])) == ['success']
 
 
 def test_skills_rules_and_similar_names_need_no_land_by_themselves(tmp_path):
     dateien = ['AGENTS.md', 'app/CLAUDE.md', '.claude/skills/x/SKILL.md', '.agents/skills/x/SKILL.md',
                'src/claude/settings.json', 'docs/agents.md.txt', 'my.claude/x', 'vscode/tasks.json', 'mcp.json']
-    assert gate(urteil(tmp_path, dateien_pr=dateien, hoch=None)) == ['success']
+    assert gate(urteil(tmp_path, dateien_pr=dateien, hoch='hoch = []')) == ['success']
 
 
 def test_comment_run_sets_nothing_unless_the_newest_gate_tests_on_the_head_is_green(tmp_path):

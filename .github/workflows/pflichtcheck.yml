@@ -5,10 +5,12 @@
 #
 # pull_request_target: set gate pending, test the merge of the PR head onto its base with the repository's command
 # (BASE = HEAD^1, the base), record the result as status gate-tests on the head and judge: gate=success when the
-# command is green and either no path from the default branch's .github/review-paths (glob) or .agents/review-stufen.toml
-# (list hoch, Python regex) nor a file of the fixed list AGENTEN (settings an agent, editor or GitHub acts on, in every
-# repository) is touched (old and new name of a rename count; 300 or more changed files count as a review path), or a
-# PR comment's first line, from an account with write access, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil).
+# command is green and either no review path is touched, or a PR comment's first line, from an account with write
+# access, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil). A review path is any logic:
+# every path that the default list VORGABE does not free, in a repository without .agents/review-stufen.toml; otherwise
+# what that file's list hoch (Python regex) names. In every repository also the paths of .github/review-paths (glob)
+# and of the fixed list AGENTEN (settings an agent, editor or GitHub acts on). Both files are read from the default
+# branch; old and new name of a rename count, 300 or more changed files count as a review path.
 # issue_comment: no tests; the same judgment when gate-tests on the current head is green.
 # schedule, workflow_dispatch: the repository's full run (input volllauf) on the default branch; a red run fails the
 # workflow, which the harness reports as a red base branch.
@@ -221,7 +223,18 @@ jobs:
           PRUEF: ${{ steps.pruef.outcome }}
           MERGE: ${{ steps.merge.outcome }}
           TESTBASIS: ${{ steps.merge.outputs.basis }}
-          AGENTEN: '(^|/)(\.(codex|gemini|cursor|vscode|opencode|devcontainer|github)(/|$)|\.claude(/(settings[^/]*\.json$|(hooks|agents|commands)(/|$))|$)|\.agents$|(\.mcp|\.devcontainer|opencode)\.jsonc?$|\.cursorrules$|[^/]*\.code-workspace$)'
+          # The list of a repository without .agents/review-stufen.toml, in that file's format (gt-4j53b1.57.111). Every
+          # path is logic except these; a new kind of file waits for LAND until it is named here.
+          VORGABE: |
+            hoch = ['''(?x) ^(?!
+              (?:.*/)?tests?/ | (?:.*/)?test_[^/]*\.py$ | .*\.(?:test|spec)\.[cm]?[jt]sx?$      # tests
+              | .*\.(?:md|docx|pptx|pdf|png|jpe?g|gif|webp)$                                   # documents, images
+              | .*\.lockb?$ | (?:.*/)?(?:package-lock\.json|pnpm-lock\.yaml)$                  # lock files
+            )''']
+          # What Renovate and Dependabot raise versions in. On their branches VORGABE does not hold these files, so that
+          # pure updates keep landing by themselves; on any other branch they do (scripts, hooks, tool configuration).
+          VERSIONEN: '(^|/)(package\.json|pnpm-workspace\.yaml|pyproject\.toml|requirements[^/]*\.txt|Cargo\.toml|(\.?mise|mise/config)\.toml|[^/]*\.versions\.toml|gradle-wrapper\.properties|\.nvmrc|\.python-version|\.pre-commit-config\.yaml)$'
+          AGENTEN: '(^|/)(\.(codex|gemini|cursor|vscode|opencode|devcontainer|github)(/|$)|\.claude(/(settings[^/]*\.json$|(hooks|agents|commands)(/|$))|$)|\.agents(/review-stufen\.toml)?$|(\.mcp|\.devcontainer|opencode)\.jsonc?$|\.cursorrules$|[^/]*\.code-workspace$)'
         run: |
           set -euo pipefail
           setze() { gh api -X POST "repos/$R/statuses/$SHA" -f state="$1" -f context="$2" -f description="${3:0:140}" >/dev/null; echo "$2=$1: $3 ($SHA)"; }
@@ -278,8 +291,8 @@ jobs:
             done 3<<<"$OFFEN"
             exit "$FEHLER"
           fi
-          PRDATEN=$(gh api "repos/$R/pulls/$PR" --jq '"\(.head.sha) \(.base.sha) \(.state) \(.base.ref)"')   # assignment: a failure stops
-          read -r SHA BASIS STATE ZWEIG <<<"$PRDATEN"
+          PRDATEN=$(gh api "repos/$R/pulls/$PR" --jq '"\(.head.sha) \(.base.sha) \(.state) \(.base.ref) \(.head.ref)"')   # assignment: a failure stops
+          read -r SHA BASIS STATE ZWEIG KOPFZWEIG <<<"$PRDATEN"
           if [ "$EVENT" = pull_request_target ]; then
             SHA=$KOPF_SHA
             # A head replaced meanwhile keeps its red status; its successor has its own run.
@@ -324,19 +337,22 @@ jobs:
             # in every repository, whatever its own lists say (worm AI Hulud: SessionStart hook in .claude and .gemini,
             # Cursor rule, VS Code task, workflow step; agenten-werkzeuge-ipkrr). Any case, because macOS and Windows
             # open .Claude as .claude; the bare folder name too, because it can be a symlink to another folder. Skills and
-            # AGENTS.md stay with the repository's own lists: they change often and start nothing by themselves.
+            # AGENTS.md stay with the repository's own lists: they change often and start nothing by themselves. The
+            # repository's list hoch belongs here because it replaces VORGABE and could free every path.
             [ -n "$TREFFER" ] || TREFFER=$(grep -m1 -iE "$AGENTEN" <<<"$FILES" || [ $? = 1 ])
           fi
           # Regex review paths (list hoch in .agents/review-stufen.toml; a glob in review-paths cannot express them):
-          # only a missing list (HTTP 404) means none; any other failure stops the run, the next event retries.
+          # only a missing list (HTTP 404) means VORGABE; any other failure stops the run, the next event retries.
           if [ -z "$TREFFER" ]; then
-            if HOCHLISTE=$(gh api -H "Accept: application/vnd.github.raw" "repos/$R/contents/.agents/review-stufen.toml?ref=$MAIN" 2>"$RUNNER_TEMP/hoch.err"); then
-              TREFFER=$(printf '%s\n' "$FILES" | HOCHLISTE="$HOCHLISTE" python3 -I -c 'import os, re, sys, tomllib
+            PFADE=$FILES
+            if ! HOCHLISTE=$(gh api -H "Accept: application/vnd.github.raw" "repos/$R/contents/.agents/review-stufen.toml?ref=$MAIN" 2>"$RUNNER_TEMP/hoch.err"); then
+              grep -q 'HTTP 404' "$RUNNER_TEMP/hoch.err" || { cat "$RUNNER_TEMP/hoch.err"; exit 1; }
+              HOCHLISTE=$VORGABE
+              case "$KOPFZWEIG" in renovate/*|dependabot/*) PFADE=$(grep -vE "$VERSIONEN" <<<"$FILES" || [ $? = 1 ]) ;; esac
+            fi
+            TREFFER=$(printf '%s\n' "$PFADE" | HOCHLISTE="$HOCHLISTE" python3 -I -c 'import os, re, sys, tomllib
           muster = [re.compile(m) for m in tomllib.loads(os.environ["HOCHLISTE"])["hoch"]]
           print(next((f for f in sys.stdin.read().split("\n") if f and any(m.search(f) for m in muster)), ""))')
-            elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/hoch.err"; then
-              cat "$RUNNER_TEMP/hoch.err"; exit 1
-            fi
           fi
           # A failed call stops the run without a status; the next event judges again.
           gruen() {
