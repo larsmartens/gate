@@ -7,8 +7,8 @@
 # (BASE = HEAD^1, the base), record the result as status gate-tests on the head and judge: gate=success when the
 # command is green and either no path from the default branch's .github/review-paths (glob) or .agents/review-stufen.toml
 # (list hoch, Python regex) nor a file of the fixed list AGENTEN (settings an agent, editor or GitHub acts on, in every
-# repository) is touched (old and new name of a rename count; 300 or more changed files count as a review path), or a
-# PR comment's first line, from the account larsmartens, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil).
+# repository) is touched (old and new name of a rename count), or a PR comment's first line, from the account
+# larsmartens, is "LAND <head sha>" (also after clean rebase or Ruff formatting, see Urteil).
 # issue_comment: no tests; the same judgment when gate-tests on the current head is green.
 # schedule, workflow_dispatch: the repository's full run (input volllauf) on the default branch; a red run fails the
 # workflow, which the harness reports as a red base branch.
@@ -233,6 +233,26 @@ jobs:
         run: |
           set -euo pipefail
           setze() { gh api -X POST "repos/$R/statuses/$SHA" -f state="$1" -f context="$2" -f description="${3:0:140}" >/dev/null; echo "$2=$1: $3 ($SHA)"; }
+          # holen: a bare repository with only these snapshots, its folder the working directory. Comment and push runs have
+          # no checkout; blobs load on demand.
+          holen() {
+            cd "$(mktemp -d "$RUNNER_TEMP/staende.XXXXXXXX")" &&
+              git init -q --bare &&
+              git remote add origin "$GITHUB_SERVER_URL/$R.git" &&
+              git config credential.helper '!gh auth git-credential' &&
+              git fetch -q --no-tags --depth=1 --filter=blob:none origin "$@"
+          }
+          # dateien BASE HEAD: the files changed since the fork point, old and new name of a rename. compare is bound to the
+          # SHAs (the PR's file list is not) but names at most 300 files; Git names every file of a longer list.
+          dateien() (
+            liste=$(gh api "repos/$R/compare/$1...$2" --jq '"\(.files | length) \(.merge_base_commit.sha)", (.files[] | .filename, (.previous_filename // empty))') || exit 1
+            read -r anzahl gabel <<<"$liste"
+            if [ "$anzahl" -lt 300 ]; then tail -n +2 <<<"$liste"; exit; fi   # tail's status: no list is no empty list
+            holen "$gabel" "$2" || exit 1
+            # A name that is no UTF-8 arrives as GitHub shows it, so that every check below can read it.
+            git diff-tree -r -z --name-only --no-renames "$gabel" "$2" | python3 -I -c 'import sys
+          sys.stdout.buffer.write(sys.stdin.buffer.read().replace(b"\0", b"\n").decode(errors="replace").encode())'
+          )
           # A green result holds only for the base it was tested on (gt-vlooeu: #294 landed 19 s after #289 with a
           # result from before #289's new ruff step, and main turned red). Without a strict ruleset GitHub merges a
           # PR whose base moved on, so the judgment itself refuses when the branch has since changed a file of the
@@ -246,16 +266,10 @@ jobs:
             [ -n "${TESTBASIS:-}" ] || return 1
             aktuell=$(gh api "repos/$R/git/ref/heads/$ZWEIG" --jq '.object.sha') || return 2
             [ "$aktuell" != "$TESTBASIS" ] || return 1
-            neu=$(gh api "repos/$R/compare/$TESTBASIS...$aktuell" --jq 'if (.files | length) >= 300 then "300 oder mehr Dateien" else .files[] | .filename, (.previous_filename // empty) end') || return 2
-            while IFS= read -r f; do
-              [ -n "$f" ] || continue
-              case "$f" in
-                '300 oder mehr Dateien'|.github/*) ;;
-                */*|*.md) [ "$ANZAHL" -ge 300 ] || grep -Fxq -- "$f" <<<"$FILES" || continue ;;
-              esac
-              echo "$f"; return 0
-            done <<<"$neu"
-            return 1
+            neu=$(dateien "$TESTBASIS" "$aktuell") || return 2
+            f=$(awk 'NR == FNR { pr[$0]; next }
+              $0 != "" && ($0 in pr || /^\.github\// || !/\/|\.md$/) { print; exit }' <(printf '%s\n' "$FILES") <(printf '%s\n' "$neu")) || return 2
+            [ -n "$f" ] && echo "$f"
           }
           veraltet_rot() { setze failure gate "Basis seit dem Test geändert ($1): Zweig aktualisieren, gh pr update-branch $PR"; }
           if [ "$EVENT" = push ]; then
@@ -271,11 +285,7 @@ jobs:
               STAND=$(gh api "repos/$R/commits/$SHA/status" --jq '.statuses[] | "\(.context)=\(.state) \(.description // "")"') || { FEHLER=1; continue; }
               grep -q '^gate=success' <<<"$STAND" || continue
               TESTBASIS=$({ grep '^gate-tests=success' <<<"$STAND" || true; } | grep -oE '[0-9a-f]{40}' || true)
-              ANZAHL=$(gh api "repos/$R/compare/$BASIS...$SHA" --jq '.files | length') || { FEHLER=1; continue; }
-              FILES=""
-              if [ "$ANZAHL" -lt 300 ]; then
-                FILES=$(gh api "repos/$R/compare/$BASIS...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || { FEHLER=1; continue; }
-              fi
+              FILES=$(dateien "$BASIS" "$SHA") || { FEHLER=1; continue; }
               rc=0
               datei=$(veraltet) || rc=$?
               case "$rc" in
@@ -308,32 +318,23 @@ jobs:
             TESTBASIS=$(grep -oE '[0-9a-f]{40}' <<<"$TESTS" || true)
           fi
           MUSTER=$(gh api -H "Accept: application/vnd.github.raw" "repos/$R/contents/.github/review-paths?ref=$MAIN" 2>/dev/null) || MUSTER='*'
-          # The files of exactly this head (compare is bound to the SHA, the PR file list is not); compare lists at
-          # most 300 files, so 300 count as a review path.
-          VERGLEICH="repos/$R/compare/$BASIS...$SHA"
-          ANZAHL=$(gh api "$VERGLEICH" --jq '.files | length')   # outside the if: a failed call stops the run
+          FILES=$(dateien "$BASIS" "$SHA")   # assignment: a failure stops
           TREFFER=""
-          FILES=""
-          if [ "$ANZAHL" -ge 300 ]; then
-            TREFFER="300 oder mehr Dateien"
-          else
-            FILES=$(gh api "$VERGLEICH" --jq '.files[] | .filename, (.previous_filename // empty)')
-            while IFS= read -r muster; do
-              case "$muster" in ''|'#'*) continue ;; esac
-              # shellcheck disable=SC2254  # the pattern is a glob
-              while IFS= read -r f; do case "$f" in $muster) TREFFER="$f";; esac; done <<EOF
+          while IFS= read -r muster; do
+            case "$muster" in ''|'#'*) continue ;; esac
+            # shellcheck disable=SC2254  # the pattern is a glob
+            while IFS= read -r f; do case "$f" in $muster) TREFFER="$f";; esac; done <<EOF
           $FILES
           EOF
-            done <<EOF
+          done <<EOF
           $MUSTER
           EOF
-            # Files an agent, an editor or GitHub obeys as soon as the repository is opened or pushed are a review path
-            # in every repository, whatever its own lists say (worm AI Hulud: SessionStart hook in .claude and .gemini,
-            # Cursor rule, VS Code task, workflow step; agenten-werkzeuge-ipkrr). Any case, because macOS and Windows
-            # open .Claude as .claude; the bare folder name too, because it can be a symlink to another folder. Skills and
-            # AGENTS.md stay with the repository's own lists: they change often and start nothing by themselves.
-            [ -n "$TREFFER" ] || TREFFER=$(grep -m1 -iE "$AGENTEN" <<<"$FILES" || [ $? = 1 ])
-          fi
+          # Files an agent, an editor or GitHub obeys as soon as the repository is opened or pushed are a review path
+          # in every repository, whatever its own lists say (worm AI Hulud: SessionStart hook in .claude and .gemini,
+          # Cursor rule, VS Code task, workflow step; agenten-werkzeuge-ipkrr). Any case, because macOS and Windows
+          # open .Claude as .claude; the bare folder name too, because it can be a symlink to another folder. Skills and
+          # AGENTS.md stay with the repository's own lists: they change often and start nothing by themselves.
+          [ -n "$TREFFER" ] || TREFFER=$(grep -m1 -iE "$AGENTEN" <<<"$FILES" || [ $? = 1 ])
           # Regex review paths (list hoch in .agents/review-stufen.toml; a glob in review-paths cannot express them):
           # only a missing list (HTTP 404) means none; any other failure stops the run, the next event retries.
           if [ -z "$TREFFER" ]; then
@@ -389,17 +390,12 @@ jobs:
           }
           # Replay the last approved change on the new fork point. A patch-id alone ignores line numbers
           # and (by default) whitespace. Require a clean merge AND the exact resulting tree, including modes.
-          # Comment runs have no checkout. Fetch only the four snapshots, loading blobs on demand.
           uebertrag() (
             local neu alt baum
-            neu=$(gh api "$VERGLEICH" --jq '.merge_base_commit.sha') || exit 1
+            neu=$(gh api "repos/$R/compare/$BASIS...$SHA" --jq '.merge_base_commit.sha') || exit 1
             alt=$(gh api "repos/$R/compare/$neu...$GEPRUEFT" --jq '.merge_base_commit.sha') || exit 1
             [[ $neu =~ ^[0-9a-f]{40}$ && $alt =~ ^[0-9a-f]{40}$ ]] || exit 1
-            cd "$(mktemp -d "$RUNNER_TEMP/rebase.XXXXXXXX")" || exit 1
-            git init -q --bare &&
-              git remote add origin "$GITHUB_SERVER_URL/$R.git" &&
-              git config credential.helper '!gh auth git-credential' &&
-              git fetch -q --no-tags --depth=1 --filter=blob:none origin "$alt" "$neu" "$GEPRUEFT" "$SHA" || exit 1
+            holen "$alt" "$neu" "$GEPRUEFT" "$SHA" || exit 1
             if [[ $neu == "$alt" ]]; then
               nur_format
             else
