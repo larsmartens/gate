@@ -471,7 +471,6 @@ def test_comment_run_sets_nothing_unless_the_newest_gate_tests_on_the_head_is_gr
     (['agents/tools/hostblick.py'], 'failure'),                         # a file of the PR
     (['pyproject.toml'], 'failure'),                                    # tool configuration at the root
     (['.github/gate.sh'], 'failure'),
-    ([f'x/{i}.py' for i in range(300)], 'failure'),                     # compare lists no more than 300
 ])
 def test_moved_base_takes_the_green_only_where_it_reaches_the_pr(tmp_path, basis_geaendert, erwartet):
     r = urteil(tmp_path, 'pull_request_target', dateien_pr=['agents/tools/hostblick.py'], zweig=NEU,
@@ -613,6 +612,74 @@ def test_land_after_ruff(tmp_path, variante, erwartet):
     r = urteil(tmp_path / 'run', 'issue_comment' if variante == '968' else 'pull_request_target',
                getestet=kopf, server=tmp_path, antworten=antworten, pruef='failure' if variante == 'red' else 'success')
     assert r.status[-1] == ('gate', erwartet, kopf), r.out
+
+
+@pytest.fixture(scope='module')
+def viele_dateien(tmp_path_factory):
+    """PRs forked off main one commit ago and later states of main, each with more files than compare names (300).
+    GitHub sorts by path, so the last file of each is one that compare leaves out."""
+    server = tmp_path_factory.mktemp('server')
+    repo, git, commit = repository(server)
+    commit('', 'fork point')
+    git('branch', 'gabel')
+    (repo / 'src').mkdir()
+    (repo / 'src/main.py').touch()   # on main only: no file of the PRs
+    staende = {'basis': commit('', 'base')}
+    texte = [f'docs/{i:03}.md' for i in range(231)] + [f'protokolle/x/{i:03}.jsonl' for i in range(231)]
+    for name, von, dateien_neu in [
+            ('texte', 'gabel', texte), ('logik', 'gabel', [*texte[:-1], 'src/logik.py']),
+            ('latin1', 'gabel', [*texte[:-1], os.fsdecode(b'x/\xfc.code-workspace')]),
+            ('main_fremd', 'main', [f'andere/{i:03}.py' for i in range(462)]),
+            ('main_beruehrt', 'main', [f'andere/{i:03}.py' for i in range(461)] + texte[-1:])]:
+        git('switch', '-qc', name, von)
+        for f in dateien_neu:
+            (repo / f).parent.mkdir(parents=True, exist_ok=True)
+            (repo / f).write_text(name)
+        staende[name] = commit('', name)
+
+    def vergleich(a, b):
+        namen = git('diff', '--name-only', f'{a}...{b}').splitlines()
+        return {**dateien(namen[:300]), 'merge_base_commit': {'sha': git('merge-base', a, b)}}
+    return SimpleNamespace(server=server, vergleich=vergleich, **staende)
+
+
+FREI = "hoch = ['^(?!(?:docs|protokolle|x)/)']\n"
+
+
+@pytest.mark.parametrize('pr,main,erwartet', [
+    ('texte', 'basis', 'success'),
+    ('logik', 'basis', 'pending'),
+    ('latin1', 'basis', 'pending'),          # a review path whose name is no UTF-8
+    ('texte', 'main_fremd', 'success'),      # 462 files landed since the test, none of them in the PR
+    ('texte', 'main_beruehrt', 'failure'),   # the last one is
+])
+def test_a_long_list_is_judged_by_its_files(tmp_path, viele_dateien, pr, main, erwartet):
+    v = viele_dateien
+    kopf, basis, zweig = getattr(v, pr), v.basis, getattr(v, main)
+    antworten = pr_github(getestet=kopf, testbasis=basis, zweig=zweig, review_paths='', hoch=FREI)
+    antworten[f'{R}/pulls/7']['base']['sha'] = basis
+    antworten |= {f'{R}/compare/{basis}...{x}': v.vergleich(basis, x) for x in {kopf, zweig} - {basis}}
+    r = urteil(tmp_path, 'pull_request_target', getestet=kopf, testbasis=basis, server=v.server, antworten=antworten)
+    assert gate(r) == [erwartet], r.out
+
+
+@pytest.mark.parametrize('werkzeug', ['tail', 'awk'])
+def test_a_file_list_that_breaks_off_sets_no_green(tmp_path, monkeypatch, werkzeug):
+    """An empty list has no review path and no file the base could have changed: it must not come from a failed tool."""
+    kaputt = tmp_path / 'kaputt'
+    kaputt.mkdir()
+    (kaputt / werkzeug).write_text('#!/bin/sh\nexit 1\n')
+    (kaputt / werkzeug).chmod(0o755)
+    monkeypatch.setenv('PATH', f'{kaputt}:{os.environ["PATH"]}')
+    r = urteil(tmp_path / 'lauf', 'pull_request_target', zweig=NEU, basis_geaendert=['pyproject.toml'], ok=False)
+    assert gate(r) == [None]
+
+
+def test_a_long_list_that_git_cannot_read_sets_no_green(tmp_path):
+    """No repository behind the fake server: the run stops, the next event judges again."""
+    antworten = pr_github(dateien_pr=[f'docs/{i}.md' for i in range(300)])
+    antworten[f'{R}/compare/{BASIS}...{SHA}']['merge_base_commit'] = {'sha': BASIS}
+    assert gate(urteil(tmp_path, 'pull_request_target', antworten=antworten, ok=False)) == [None]
 
 
 def push_github(gates, basis_geaendert, kaputt=()):
