@@ -32,6 +32,10 @@ on:
         description: Command of the nightly full run; empty for none
         type: string
         default: ""
+    secrets:
+      CODECOV_TOKEN:
+        description: Codecov upload token; without it the test reports of the command stay on the runner
+        required: false
 permissions:
   contents: read
   pull-requests: read
@@ -197,6 +201,9 @@ jobs:
         run: |
           set -o pipefail
           export SPUR="$GITHUB_WORKSPACE/.git/testspur/spur.jsonl"
+          # JUnit XML files the command leaves here go to Codecov (last step).
+          export TESTBERICHTE="$RUNNER_TEMP/testberichte"
+          mkdir -p "$TESTBERICHTE"
           bash -c "$BEFEHL"
       - name: Volllauf
         id: voll
@@ -411,3 +418,28 @@ jobs:
           else
             setze pending gate "wartet auf LAND für ${SHA:0:12} (Prüfpfad $TREFFER)"
           fi
+      # Codecov keeps per test how long it takes and when it failed, red runs included (agenten-konten-vkqn0.4.2). Only
+      # test results: they do not count against the free plan's 250 uploads a month, coverage reports do. After the
+      # judgment, so that neither the download nor Codecov delays or changes gate.
+      - name: Testberichte
+        id: berichte
+        if: always() && steps.art.outputs.lauf == 'pr'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          ZWEIG: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dateien=("$RUNNER_TEMP"/testberichte/*.xml)
+          if [ -z "$CODECOV_TOKEN" ] || [ ${#dateien[@]} -eq 0 ]; then echo "keine Testberichte für Codecov"; exit 0; fi
+          # A pinned release, checked against its sha256.
+          CLI=11.4.0 CLISUM=d52b21992a19872bc3fb3f2561eb90957a79fe33580e8467b53a48838e5c87e1
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/codecovcli" "https://github.com/codecov/codecov-cli/releases/download/v$CLI/codecovcli_linux"
+          echo "$CLISUM  $RUNNER_TEMP/codecovcli" | sha256sum -c --quiet
+          chmod +x "$RUNNER_TEMP/codecovcli"
+          "$RUNNER_TEMP/codecovcli" --disable-telem do-upload --report-type test_results --disable-search \
+            "${dateien[@]/#/--file=}" --slug "$R" --git-service github --sha "$SHA" --branch "$ZWEIG" --pr "$PR" --fail-on-error
