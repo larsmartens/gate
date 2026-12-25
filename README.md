@@ -65,6 +65,11 @@ sind; jeder andere Lauf, auch jeder im Repo einer Organisation, geht auf `ubuntu
 Jobstart-Hook der jit-Runner durch (agent-harness `agents/tools/ci_jit.py`, `zulassen`): Wer Schreibrecht hat, kann
 auf seinem Zweig einen eigenen Workflow mit `runs-on: jit` anlegen, den dieser Workflow nie sieht.
 
+Legt der Prüfbefehl JUnit-XML-Dateien in den Ordner `$TESTBERICHTE`, schickt der letzte Schritt sie an Codecov, auch nach
+einem roten Lauf. Dort stehen je Test Laufzeit, Fehlschläge und Fehlertext für 60 Tage. Nötig ist das Secret `CODECOV_TOKEN`,
+das der Aufrufer durchreicht (Spalte `berichte` in `gate-repos.tsv`), und der Zugriff der Codecov-App auf das Repo. Der Schritt
+läuft nach dem Urteil und ändert es nie.
+
 Eine neue Action in `pflichtcheck.yml` beendet jeden Lauf eines Repos mit eigener Liste erlaubter Actions vor dem ersten
 Schritt (`startup_failure`), auch wenn das Repo sie nicht braucht. Darum die Action hier in `FREIGEGEBEN` eintragen (ein Test
 erinnert daran, die Repos prüft er nicht) und nach dem Review, vor dem Merge, in agent-harness

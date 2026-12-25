@@ -255,8 +255,8 @@ def schritt(tmp_path, sid, ctx, antworten=(), server=None, cwd=None):
 
 
 # Which events start what (README table). PR_LAUF: the steps of a PR run that matter.
-SICHTBAR = {'actions/checkout', 'merge', 'actions/cache/restore', 'pruef', 'voll', 'actions/cache/save', 'urteil'}
-PR_LAUF = {'actions/checkout', 'merge', 'actions/cache/restore', 'pruef', 'urteil'}
+SICHTBAR = {'actions/checkout', 'merge', 'actions/cache/restore', 'pruef', 'voll', 'actions/cache/save', 'urteil', 'berichte'}
+PR_LAUF = {'actions/checkout', 'merge', 'actions/cache/restore', 'pruef', 'urteil', 'berichte'}
 PENDING = [('gate-tests', 'pending'), ('gate', 'pending')]
 
 
@@ -273,7 +273,7 @@ def test_a_new_action_is_allowed_in_the_calling_repositories_first():
 
 @pytest.mark.parametrize('ereignis,schritte,status', [
     (dict(), PR_LAUF, PENDING),
-    (dict(rot='pruef'), PR_LAUF, PENDING),                            # a red command is still judged
+    (dict(rot='pruef'), PR_LAUF, PENDING),                            # a red command is still judged and reported
     (dict(entwurf=True, akteur=ANDERER), None, None),                 # a draft, another account's push
     (dict(entwurf=True), PR_LAUF, PENDING),                           # the owner's draft
     (dict(akteur=ANDERER, autor=ANDERER), PR_LAUF, PENDING),          # ready for review, another account
