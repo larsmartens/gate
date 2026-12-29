@@ -309,6 +309,20 @@ def test_what_an_event_starts(tmp_path, ereignis, schritte, status):
     assert all(sha == SHA for _, _, sha in art.status)
 
 
+@pytest.mark.parametrize('event,repo,minuten', [
+    ('pull_request_target', 'larsmartens/agent-harness', 30),
+    ('pull_request_target', REPO, 20),
+    ('issue_comment', 'larsmartens/agent-harness', 5),
+    ('push', 'larsmartens/agent-harness', 5),
+    ('workflow_dispatch', 'larsmartens/agent-harness', 120),
+    ('schedule', REPO, 120),
+])
+def test_zeit_fuer_den_ganzen_lauf(event, repo, minuten):
+    ctx = kontext(event=event)
+    ctx['github']['repository'] = repo
+    assert ausdruck(JOB['timeout-minutes'], ctx) == minuten
+
+
 @pytest.mark.parametrize('ereignis,runner', [
     (dict(), 'self-hosted'),
     (dict(inputs={'runner': '["self-hosted", "jit"]'}), ['self-hosted', 'jit']),

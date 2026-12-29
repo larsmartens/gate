@@ -59,7 +59,11 @@ jobs:
     # (agent-harness agents/tools/ci_jit.py, zulassen), because a collaborator can write a workflow of their own.
     # An organization's repository has no runner on that host, so its runs stay on GitHub's runner.
     runs-on: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event.pull_request.user.login || github.event.issue.user.login || github.actor) == github.repository_owner && (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) || 'ubuntu-latest' }}
-    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 20 || (github.event_name == 'issue_comment' || github.event_name == 'push') && 5 || 120 }}
+    # Shared test dependencies in agent-harness can select the entire suite. Setup and judgment count too
+    # (Azure, run 52410040252 cancelled at 89% and 98%). Keep the same budget on every runner.
+    timeout-minutes: >-
+      ${{ github.event_name == 'pull_request_target' && (github.repository == 'larsmartens/agent-harness' && 30 || 20)
+          || (github.event_name == 'issue_comment' || github.event_name == 'push') && 5 || 120 }}
     # On the job, not the caller's workflow: a skipped comment run must not take the place of a waiting one. A new
     # PR head cancels the run of the old one, a newer push the run of the older one (it judges every open PR
     # against the newer base); judgments and full runs queue.
